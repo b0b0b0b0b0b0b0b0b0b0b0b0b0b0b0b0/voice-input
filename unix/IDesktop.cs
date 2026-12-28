@@ -5,6 +5,8 @@ namespace VoiceInput.Desktop;
 interface IDesktop : IDisposable
 {
     string HotkeyName { get; }
+    event Action? Hotkey;
+    string? Trouble();
     void Float(Window window, bool clickThrough);
     void Start();
     void Begin();

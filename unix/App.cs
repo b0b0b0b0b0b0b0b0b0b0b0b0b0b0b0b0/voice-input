@@ -3,7 +3,6 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Styling;
 using Avalonia.Themes.Simple;
 using Avalonia.Threading;
-using VoiceInput.Desktop.Linux;
 
 namespace VoiceInput;
 
@@ -26,7 +25,7 @@ sealed class App : Application
             error.Handled = true;
         };
         var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
-        var controller = new Controller(new LinuxDesktop(), () => lifetime.Shutdown());
+        var controller = new Controller(Program.Desktop(), () => lifetime.Shutdown());
         lifetime.Exit += (_, _) => controller.Dispose();
         Channel?.Listen(command => Dispatcher.UIThread.Post(() =>
         {

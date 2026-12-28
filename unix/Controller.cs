@@ -56,6 +56,7 @@ sealed class Controller : IDisposable
         MakeTray(exit);
         _settings.Save();
         _desktop.SetAutostart(_settings.Autostart);
+        _desktop.Hotkey += Toggle;
         _desktop.Start();
         if (_settings.ShowButton)
         {
@@ -209,6 +210,11 @@ sealed class Controller : IDisposable
         if (!ModelStore.Ready(Paths.Models))
         {
             AskModel();
+            return;
+        }
+        if (_desktop.Trouble() is { } trouble)
+        {
+            Notice(trouble, 12);
             return;
         }
         _notice++;

@@ -18,6 +18,10 @@ sealed class LinuxDesktop : IDesktop
 
     public string HotkeyName => "Pause или Ctrl+Alt+V";
 
+    public event Action? Hotkey { add { } remove { } }
+
+    public string? Trouble() => null;
+
     public void Float(Window window, bool clickThrough)
     {
         if (window.TryGetPlatformHandle() is not { } handle || _display == 0)
