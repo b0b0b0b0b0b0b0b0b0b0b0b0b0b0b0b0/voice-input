@@ -31,3 +31,4 @@ Twitch = твич
 Маке = mac'е
 Маку = mac'у
 Маком = mac'ом
+GitHub = гиткап*, гиткаб*, gitcab, gitcap
