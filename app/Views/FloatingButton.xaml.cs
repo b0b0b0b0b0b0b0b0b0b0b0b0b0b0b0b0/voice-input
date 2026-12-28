@@ -54,6 +54,33 @@ public partial class FloatingButton : Window
         Stick(work.Right - rect.Width, work.Bottom - rect.Height * 3);
     }
 
+    public void Bring()
+    {
+        Native.GetCursorPos(out var mouse);
+        Native.GetWindowRect(_handle, out var rect);
+        var there = Native.MonitorAt(mouse.X, mouse.Y);
+        if (Meet(rect, there) is not { } spot)
+            return;
+        Stick(spot.X, spot.Y);
+        Native.GetWindowRect(_handle, out var now);
+        Stick(spot.X, there.Work.Bottom - now.Height);
+        Native.GetWindowRect(_handle, out now);
+        Dropped?.Invoke(now.Left, now.Top);
+    }
+
+    internal static Native.Point? Meet(Native.Rect button, Native.MonitorInfo there)
+    {
+        var (x, y) = ((button.Left + button.Right) / 2, (button.Top + button.Bottom) / 2);
+        var screen = there.Monitor;
+        if (x >= screen.Left && x < screen.Right && y >= screen.Top && y < screen.Bottom)
+            return null;
+        return new Native.Point
+        {
+            X = (there.Work.Left + there.Work.Right - button.Width) / 2,
+            Y = there.Work.Bottom - button.Height,
+        };
+    }
+
     void Stick(int left, int top)
     {
         Native.GetWindowRect(_handle, out var rect);
@@ -80,6 +107,15 @@ public partial class FloatingButton : Window
         else if (work.Bottom - top - height < Reach)
             top = work.Bottom - height;
         return (left, top, false);
+    }
+
+    internal Native.Rect Bounds
+    {
+        get
+        {
+            Native.GetWindowRect(_handle, out var rect);
+            return IsVisible ? rect : default;
+        }
     }
 
     public void KeepAbove()

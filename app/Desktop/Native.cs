@@ -130,8 +130,6 @@ static class Native
     public static extern bool OpenProcessToken(nint process, uint access, out nint token);
     [DllImport("advapi32.dll", SetLastError = true)]
     public static extern bool GetTokenInformation(nint token, int kind, out int value, int size, out int needed);
-    [DllImport("user32.dll")]
-    public static extern bool DestroyIcon(nint icon);
 
     [DllImport("user32.dll")]
     public static extern nint WindowFromPoint(Point point);
@@ -167,6 +165,9 @@ static class Native
         var style = GetWindowLongPtrW(window, ExStyle) | ToolWindowStyle;
         SetWindowLongPtrW(window, ExStyle, on ? style | NoActivateStyle : style & ~NoActivateStyle);
     }
+
+    public static void SetClickThrough(nint window) =>
+        SetWindowLongPtrW(window, ExStyle, GetWindowLongPtrW(window, ExStyle) | 0x20);
 
     public static void Move(nint window, int x, int y) =>
         SetWindowPos(window, Topmost, x, y, 0, 0, NoSize | NoActivate);

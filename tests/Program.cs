@@ -28,12 +28,13 @@ static class Program
         Console.OutputEncoding = Encoding.UTF8;
         Words();
         Snapping();
+        Switching();
         Editing();
         Carets();
         if (args.Contains("--net"))
             Loading();
         if (Option(args, "--shots") is { } shots)
-            Render(shots);
+            Render(shots, Option(args, "--voice"));
         if (Option(args, "--speech") is { } speech)
             Speech(speech);
         Console.WriteLine(failed == 0 ? "всё сошлось" : $"не сошлось: {failed}");
@@ -68,6 +69,27 @@ static class Program
         Check("к панели сверху", (700, 988, false), FloatingButton.Snap(700, 975, 44, 44, info));
         Check("на панель", (700, 1034, true), FloatingButton.Snap(700, 1030, 44, 44, info));
         Check("посреди экрана", (700, 500, false), FloatingButton.Snap(700, 500, 44, 44, info));
+    }
+
+    static void Switching()
+    {
+        var first = new Native.MonitorInfo
+        {
+            Monitor = new Native.Rect { Right = 2560, Bottom = 1440 }, Work = new Native.Rect { Right = 2560, Bottom = 1392 },
+        };
+        var far = new Native.Rect { Left = -1000, Top = 500, Right = -956, Bottom = 544 };
+        Check("прилетает на этот монитор", (1258, 1348), FloatingButton.Meet(far, first) is { } spot ? (spot.X, spot.Y) : (0, 0));
+        Check("уже здесь, не двигается", true, FloatingButton.Meet(new Native.Rect { Left = 100, Top = 100, Right = 144, Bottom = 144 }, first) is null);
+        var window = new Native.Rect { Right = 1000, Bottom = 800 };
+        Check("поле подсказано", true, Target.Chosen(true, false, window, 100));
+        Check("низ мессенджера", true, Target.Chosen(false, true, window, 770));
+        Check("лента мессенджера", false, Target.Chosen(false, true, window, 400));
+        Check("низ чужого окна", false, Target.Chosen(false, false, window, 770));
+        var button = new Native.Rect { Left = 1301, Top = 1270, Right = 1345, Bottom = 1314 };
+        Check("плашка над кнопкой", 1260, Pill.Above(button, 960, 1600, 1368));
+        Check("кнопка сбоку", 1368, Pill.Above(button, 100, 740, 1368));
+        Check("кнопка на панели", 1368, Pill.Above(new Native.Rect { Left = 1301, Top = 1394, Right = 1345, Bottom = 1438 }, 960, 1600, 1368));
+        Check("кнопка скрыта", 1368, Pill.Above(default, 960, 1600, 1368));
     }
 
     static void Editing()
@@ -154,13 +176,15 @@ static class Program
         }
     }
 
-    static void Render(string folder)
+    static void Render(string folder, string? voice)
     {
         Directory.CreateDirectory(folder);
         var pill = new Pill();
         pill.Apply(new Update(0, "Скачай этот мод с Modrinth, на CurseForge старая версия.", "и поставь fabric иначе датапак не"));
-        pill.SetMode(PillMode.Listening, "Слушаю");
-        pill.SetLevel(0.08f);
+        pill.SetMode(PillMode.Listening, "");
+        if (voice is not null)
+            foreach (var part in Read(voice).Skip(16000 * 2).Take(16000 * 4).Chunk(800))
+                pill.SetLevel(MathF.Sqrt(part.Sum(sample => sample * sample) / part.Length));
         Shoot(pill, 640, Path.Combine(folder, "listening.png"));
         pill.Apply(new Update(0, "И поставь Fabric, иначе датапак не заработает.", ""));
         pill.SetMode(PillMode.Holding, "Окно сменилось, вслепую не вставляю. Щёлкни в поле и нажми «Вставить»");
@@ -172,6 +196,9 @@ static class Program
         button.SetListening(true);
         button.SetLevel(0.08f);
         Shoot(button, 44, Path.Combine(folder, "button-on.png"));
+        var pulse = new Pulse();
+        pulse.SetTime(1);
+        Shoot(pulse, 420, Path.Combine(folder, "pulse.png"));
     }
 
     static void Shoot(Window window, double width, string path)
@@ -179,7 +206,7 @@ static class Program
         var content = (FrameworkElement)window.Content;
         content.UpdateLayout();
         content.Measure(new Size(width, 600));
-        var size = new Size(width, Math.Max(content.DesiredSize.Height, window is FloatingButton ? 44 : 0));
+        var size = new Size(width, Math.Max(content.DesiredSize.Height, window switch { FloatingButton => 44, Pulse => 420, _ => 0 }));
         content.Arrange(new Rect(size));
         content.UpdateLayout();
         var image = new RenderTargetBitmap((int)width * 2, (int)Math.Ceiling(size.Height) * 2, 192, 192, PixelFormats.Pbgra32);
@@ -187,6 +214,16 @@ static class Program
         var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(image) } };
         using var file = File.Create(path);
         encoder.Save(file);
+    }
+
+    static float[] Read(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        var data = bytes.AsSpan(bytes.AsSpan().IndexOf("data"u8) + 8);
+        var samples = new float[data.Length / 2];
+        for (var i = 0; i < samples.Length; i++)
+            samples[i] = BitConverter.ToInt16(data[(i * 2)..]) / 32768f;
+        return samples;
     }
 
     static void Speech(string folder)
@@ -197,11 +234,7 @@ static class Program
         Console.WriteLine($"загрузка {watch.Elapsed.TotalSeconds:F1} с");
         foreach (var file in Directory.GetFiles(folder, "*.wav").Order())
         {
-            var bytes = File.ReadAllBytes(file);
-            var data = bytes.AsSpan(bytes.AsSpan().IndexOf("data"u8) + 8);
-            var samples = new float[data.Length / 2];
-            for (var i = 0; i < samples.Length; i++)
-                samples[i] = BitConverter.ToInt16(data[(i * 2)..]) / 32768f;
+            var samples = Read(file);
             var text = "";
             var dictation = new Dictation(() => model, fixer, update => text = update.Ready.Length > 0 ? text + "|" + update.Ready : text, true, false);
             foreach (var part in samples.Chunk(960))

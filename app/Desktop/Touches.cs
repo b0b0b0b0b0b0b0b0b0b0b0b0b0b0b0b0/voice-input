@@ -1,5 +1,7 @@
 namespace VoiceInput.Desktop;
 
+readonly record struct Click(nint Window, int X, int Y);
+
 sealed class Touches(nint window)
 {
     static readonly int[] Editing = [0x08, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 'A', 'V', 'X', 'Z'];
@@ -9,6 +11,7 @@ sealed class Touches(nint window)
     static readonly TimeSpan Calm = TimeSpan.FromMilliseconds(1200);
 
     DateTime _last;
+    Click? _elsewhere;
 
     public bool Moved { get; private set; }
     public bool Busy => DateTime.Now - _last < Calm;
@@ -26,10 +29,21 @@ sealed class Touches(nint window)
         _last = DateTime.Now;
     }
 
+    public Click? TakeElsewhere()
+    {
+        var click = _elsewhere;
+        _elsewhere = null;
+        return click;
+    }
+
     bool OverWindow()
     {
         Native.GetCursorPos(out var point);
-        return Native.GetAncestor(Native.WindowFromPoint(point), 2) == window;
+        var under = Native.GetAncestor(Native.WindowFromPoint(point), 2);
+        if (under == window)
+            return true;
+        _elsewhere = new Click(under, point.X, point.Y);
+        return false;
     }
 
     public void Forget()

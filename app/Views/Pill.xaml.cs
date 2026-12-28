@@ -75,16 +75,25 @@ public partial class Pill : Window
         Editor.Focus();
     }
 
-    public void ShowNear(nint window)
+    internal void ShowNear(nint window, Native.Rect button)
     {
         if (!IsVisible)
         {
             var work = Native.Monitor(Native.MonitorFromWindow(window, 2)).Work;
             _centerX = (work.Left + work.Right) / 2;
             _bottom = work.Bottom - 24;
+            var half = (int)(Width * VisualTreeHelper.GetDpi(this).DpiScaleX / 2);
+            _bottom = Above(button, _centerX - half, _centerX + half, _bottom);
             Show();
         }
         Place();
+    }
+
+    internal static int Above(Native.Rect button, int left, int right, int bottom)
+    {
+        const int reach = 300;
+        var beside = button.Right <= left || button.Left >= right;
+        return beside || button.Top >= bottom || button.Bottom < bottom - reach ? bottom : button.Top - 10;
     }
 
     void Place()
@@ -100,9 +109,9 @@ public partial class Pill : Window
     internal void SetMode(PillMode mode, string status)
     {
         Status.Text = status;
-        Status.Foreground = mode is PillMode.Holding or PillMode.Notice ? Ready : Gray;
-        Dot.Fill = mode == PillMode.Listening ? new SolidColorBrush(Color.FromRgb(0xD6, 0x3A, 0x2C)) : Gray;
-        Halo.Visibility = mode == PillMode.Listening ? Visibility.Visible : Visibility.Hidden;
+        Status.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Dot.Visibility = mode == PillMode.Listening ? Visibility.Visible : Visibility.Collapsed;
+        Wave.Visibility = mode == PillMode.Listening ? Visibility.Visible : Visibility.Hidden;
         Done.Visibility = mode == PillMode.Listening ? Visibility.Visible : Visibility.Collapsed;
         Copy.Visibility = Insert.Visibility = mode == PillMode.Holding ? Visibility.Visible : Visibility.Collapsed;
         Cancel.Visibility = mode == PillMode.Working ? Visibility.Collapsed : Visibility.Visible;
@@ -111,11 +120,7 @@ public partial class Pill : Window
         Editor.IsReadOnly = mode == PillMode.Working;
     }
 
-    public void SetLevel(float level)
-    {
-        var size = 10 + Math.Min(12, Math.Sqrt(level) * 36);
-        Halo.Width = Halo.Height = size;
-    }
+    public void SetLevel(float level) => Wave.Push(level);
 
     public void Clear() => SetText("");
 
@@ -129,7 +134,11 @@ public partial class Pill : Window
         _applying = false;
     }
 
-    public void Begin() => _version = 0;
+    public void Begin()
+    {
+        _version = 0;
+        Wave.Reset();
+    }
 
     void AddDraft()
     {
@@ -213,11 +222,11 @@ public partial class Pill : Window
         try
         {
             Clipboard.SetDataObject(Text, true);
-            Status.Text = "Скопировал";
+            SetMode(PillMode.Holding, "Скопировал");
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {
-            Status.Text = "Буфер обмена занят другой программой, нажми ещё раз";
+            SetMode(PillMode.Holding, "Буфер обмена занят другой программой, нажми ещё раз");
         }
     }
 }

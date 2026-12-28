@@ -19,6 +19,7 @@ sealed partial class Controller : IDisposable
     readonly Settings _settings = Settings.Load();
     readonly Pill _pill = new();
     readonly FloatingButton _button = new();
+    readonly Pulse _pulse = new();
     readonly Tray _tray;
     readonly Hotkey _hotkey;
     readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -36,11 +37,15 @@ sealed partial class Controller : IDisposable
     int _notice;
     bool _atOnce;
     Task _flush = Task.CompletedTask;
+    Click? _click;
+    bool _switching;
     DateTime _nextFlush;
+    string _said = "";
+    string _last = "";
 
     public Controller()
     {
-        _tray = new Tray(_settings, Toggle, SettingsChanged, () => Application.Current.Shutdown());
+        _tray = new Tray(_settings, Toggle, Restore, Reveal, SettingsChanged, () => Application.Current.Shutdown());
         _hotkey = new Hotkey(_settings.Hotkey, Toggle);
         _button.Pressed += Toggle;
         _button.Dropped += (x, y) =>
@@ -131,8 +136,18 @@ sealed partial class Controller : IDisposable
         if (_state != State.Listening || _dictation is null)
             return;
         _target.Watch();
-        _pill.SetLevel(_dictation.Level);
-        _button.SetLevel(_dictation.Level);
+        if (_target.TakeClickElsewhere() is { } click)
+        {
+            _click = click;
+            if (!_switching)
+                Run(SwitchAsync);
+        }
+        var level = _dictation.TakeLevel();
+        if (level >= 0)
+        {
+            _pill.SetLevel(level);
+            _button.SetLevel(level);
+        }
         if (_dictation.Error is not null)
             Run(() => FinishAsync("Распознавание сломалось, подробности в файле errors.log"));
         else if (_dictation.Broken)
@@ -141,10 +156,10 @@ sealed partial class Controller : IDisposable
             Run(() => FinishAsync("Долго было тихо, я выключил микрофон"));
         else if (_atOnce && _flush.IsCompleted && !_pill.IsActive && _pill.HasReady && DateTime.Now >= _nextFlush)
         {
-            if (Native.GetForegroundWindow() == _target.Window)
+            if (Native.GetForegroundWindow() == _target.Window && !_target.IsShell)
                 Run(() => _flush = FlushAsync());
             else
-                _pill.SetMode(PillMode.Listening, "Слушаю. " + Explain(InsertResult.WindowChanged));
+                _pill.SetMode(PillMode.Listening, Explain(InsertResult.WindowChanged));
         }
     }
 
@@ -188,7 +203,7 @@ sealed partial class Controller : IDisposable
         }
         _notice++;
         _pill.SetMode(PillMode.Notice, "Скачиваю модель");
-        _pill.ShowNear(Native.GetForegroundWindow());
+        _pill.ShowNear(Native.GetForegroundWindow(), _button.Bounds);
         try
         {
             await ModelStore.DownloadAsync(Paths.Models, ModelStore.Files, new Progress<double>(share =>
@@ -257,15 +272,13 @@ sealed partial class Controller : IDisposable
         {
             Obstacle.Elevated => "Слушаю. Это окно запущено от администратора, вставить туда не смогу, текст останется здесь",
             Obstacle.Game => "Слушаю. В игру не печатаю, текст останется здесь",
-            _ => ListeningText,
+            _ => "",
         });
-        _pill.ShowNear(_target.Window);
+        _pill.ShowNear(_target.Window, _button.Bounds);
         _button.SetListening(true);
         _tray.SetListening(true);
         _meter.Start();
     }
-
-    string ListeningText => _atOnce ? "Слушаю и пишу сразу в поле" : "Слушаю";
 
     async Task FlushAsync()
     {
@@ -281,23 +294,58 @@ sealed partial class Controller : IDisposable
         }
         finally
         {
+            _said += full[..Math.Min(report.Sent, full.Length)];
             if (report.Result != InsertResult.Done)
                 _pill.PutBack(full[Math.Min(report.Sent, full.Length)..].Trim());
         }
         _nextFlush = DateTime.Now.AddSeconds(report.Result == InsertResult.Done ? 0 : 1);
         if (_state == State.Listening)
             _pill.SetMode(PillMode.Listening,
-                report.Result == InsertResult.Done ? ListeningText : "Слушаю. " + Explain(report.Result));
+                report.Result == InsertResult.Done ? "" : Explain(report.Result));
     }
 
     static string Explain(InsertResult result) => result switch
     {
-        InsertResult.WindowChanged => "Допишу, когда вернёшься в то окно",
+        InsertResult.WindowChanged => "Щёлкни в поле, куда писать дальше",
         InsertResult.KeysHeld => "Допишу, когда отпустишь Ctrl, Alt, Shift или Win",
         InsertResult.Password => "Это поле с паролем, туда не пишу",
         InsertResult.FieldLost => "Допишу, когда щёлкнешь в поле",
         _ => "Windows не дала вставить текст",
     };
+
+    async Task SwitchAsync()
+    {
+        _switching = true;
+        try
+        {
+            for (var tries = 0; tries < 8 && _state == State.Listening && _click is { } click; tries++)
+            {
+                await Task.Delay(tries == 0 ? 150 : 350);
+                if (_click != click)
+                {
+                    tries = -1;
+                    continue;
+                }
+                if (Native.GetForegroundWindow() != click.Window)
+                    continue;
+                var target = new Target(click.Window, _settings.AlwaysToEnd);
+                if (await target.CheckAsync() != Obstacle.None || !target.Chosen(click))
+                    continue;
+                await _flush;
+                if (_state != State.Listening || _click != click)
+                    continue;
+                (_target, _obstacle, _click) = (target, Obstacle.None, null);
+                _atOnce = _settings.WriteAtOnce;
+                _nextFlush = DateTime.MinValue;
+                _pill.SetMode(PillMode.Listening, "");
+            }
+        }
+        finally
+        {
+            _click = null;
+            _switching = false;
+        }
+    }
 
     void Stopped()
     {
@@ -322,9 +370,8 @@ sealed partial class Controller : IDisposable
         var text = _pill.Text;
         if (text.Length == 0)
         {
-            if (reason is null)
-                Close();
-            else
+            Close();
+            if (reason is not null)
                 Notice(reason);
             return;
         }
@@ -381,8 +428,10 @@ sealed partial class Controller : IDisposable
             (text, enter) = TakeSend(text);
         var full = text.Length > 0 && !enter ? text + " " : text;
         var report = await _target.InsertAsync(full, enter);
+        _said += full[..Math.Min(report.Sent, full.Length)];
         if (report.Result == InsertResult.Done)
         {
+            _pill.Clear();
             Close();
             return;
         }
@@ -421,12 +470,47 @@ sealed partial class Controller : IDisposable
         _pill.Hide();
         if (dictation is not null)
             await dictation.CancelAsync();
+        var dropped = _pill.Text.Length > 0;
         Close();
+        if (dropped)
+            Notice("Убрал. Вернуть текст можно правой кнопкой по розовому дракончику у часов");
+    }
+
+    void Reveal(bool bring)
+    {
+        if (!_button.IsVisible)
+        {
+            _tray.Tell("Кнопка на экране сейчас спрятана. Включить её можно здесь же, правой кнопкой мыши");
+            return;
+        }
+        if (bring)
+            _button.Bring();
+        _pulse.Around(_button.Bounds);
+        _button.KeepAbove();
+    }
+
+    void Restore()
+    {
+        if (_state != State.Idle)
+            return;
+        if (_last.Length == 0)
+        {
+            _tray.Tell("Возвращать пока нечего");
+            return;
+        }
+        _notice++;
+        _target = new Target(Native.GetForegroundWindow());
+        _pill.SetText(_last);
+        Hold("Последний текст. Щёлкни в поле и нажми «Вставить»");
     }
 
     void Close()
     {
         _notice++;
+        var text = Transcriber.Join(_said.Trim(), _pill.Text);
+        if (text.Length > 0)
+            _last = text;
+        _said = "";
         _pill.Hide();
         _pill.Clear();
         _state = State.Idle;
@@ -436,14 +520,14 @@ sealed partial class Controller : IDisposable
     {
         _state = State.Holding;
         _pill.SetMode(PillMode.Holding, reason);
-        _pill.ShowNear(_target.Window);
+        _pill.ShowNear(_target.Window, _button.Bounds);
     }
 
     async void Notice(string text)
     {
         _state = State.Idle;
         _pill.SetMode(PillMode.Notice, text);
-        _pill.ShowNear(_target.Window);
+        _pill.ShowNear(_target.Window, _button.Bounds);
         var mine = ++_notice;
         await Task.Delay(4000);
         if (mine == _notice)

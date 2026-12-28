@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using VoiceInput.Desktop;
 using VoiceInput.Speech;
 
 namespace VoiceInput.Views;
@@ -10,15 +8,16 @@ namespace VoiceInput.Views;
 sealed class Tray : IDisposable
 {
     readonly NotifyIcon _icon;
-    readonly Icon _idle = Draw(Color.FromArgb(0xF2, 0xF2, 0xF2));
-    readonly Icon _busy = Draw(Color.FromArgb(0xD6, 0x3A, 0x2C));
+    readonly Icon _idle = Load("idle.ico");
+    readonly Icon _busy = Load("listening.ico");
     readonly string _hint;
 
-    public Tray(Settings settings, Action toggle, Action changed, Action exit)
+    public Tray(Settings settings, Action toggle, Action restore, Action<bool> reveal, Action changed, Action exit)
     {
         _hint = $"Голосовой ввод, {settings.Hotkey}";
         var menu = new ContextMenuStrip();
         menu.Items.Add($"Начать или закончить диктовку ({settings.Hotkey})", null, (_, _) => toggle());
+        menu.Items.Add("Вернуть последний текст", null, (_, _) => restore());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Switch("Показывать кнопку", settings.ShowButton, on => settings.ShowButton = on));
         var side = new ToolStripMenuItem("Боковая кнопка мыши");
@@ -49,6 +48,16 @@ sealed class Tray : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => exit());
         _icon = new NotifyIcon { Icon = _idle, Text = _hint, ContextMenuStrip = menu, Visible = true };
+        _icon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                reveal(false);
+        };
+        _icon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                reveal(true);
+        };
 
         ToolStripMenuItem Switch(string name, bool on, Action<bool> set)
         {
@@ -70,28 +79,10 @@ sealed class Tray : IDisposable
 
     public void Tell(string text) => _icon.ShowBalloonTip(5000, "Голосовой ввод", text, ToolTipIcon.Info);
 
-    static Icon Draw(Color color)
+    static Icon Load(string name)
     {
-        using var image = new Bitmap(32, 32);
-        using (var canvas = Graphics.FromImage(image))
-        using (var brush = new SolidBrush(color))
-        using (var pen = new Pen(color, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-        {
-            canvas.SmoothingMode = SmoothingMode.AntiAlias;
-            using var body = new GraphicsPath();
-            body.AddArc(11, 2, 10, 10, 180, 180);
-            body.AddArc(11, 10, 10, 10, 0, 180);
-            body.CloseFigure();
-            canvas.FillPath(brush, body);
-            canvas.DrawArc(pen, 6, 6, 20, 18, 0, 180);
-            canvas.DrawLine(pen, 16, 25, 16, 29);
-            canvas.DrawLine(pen, 11, 29, 21, 29);
-        }
-        var handle = image.GetHicon();
-        using var temporary = Icon.FromHandle(handle);
-        var icon = (Icon)temporary.Clone();
-        Native.DestroyIcon(handle);
-        return icon;
+        using var stream = typeof(Tray).Assembly.GetManifestResourceStream(name)!;
+        return new Icon(stream, SystemInformation.SmallIconSize);
     }
 
     public void Dispose()

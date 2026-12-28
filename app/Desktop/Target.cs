@@ -22,8 +22,10 @@ sealed class Target(nint window, params string[] toEnd)
     readonly string _title = Native.Title(window);
     bool _hadField;
     bool _toEnd;
+    bool _chat;
 
     public nint Window => window;
+    public bool IsShell => window == 0 || Shell.Contains(Native.ClassName(window));
     public bool SameTitle => _title == Native.Title(window);
 
     public static Target Current(params string[] toEnd) => new(Native.GetForegroundWindow(), toEnd);
@@ -46,7 +48,8 @@ sealed class Target(nint window, params string[] toEnd)
             return Obstacle.Elevated;
         var focus = await FocusAsync();
         _hadField = focus?.Field ?? false;
-        _toEnd = focus?.AtEnd == true || toEnd.Contains(ProcessName(), StringComparer.OrdinalIgnoreCase);
+        _chat = toEnd.Contains(ProcessName(), StringComparer.OrdinalIgnoreCase);
+        _toEnd = _chat || focus?.AtEnd == true;
         _touches.Forget();
         return focus?.Password == true ? Obstacle.Password : Obstacle.None;
     }
@@ -79,6 +82,25 @@ sealed class Target(nint window, params string[] toEnd)
     }
 
     public void Watch() => _touches.Poll();
+
+    public Click? TakeClickElsewhere() =>
+        _touches.TakeElsewhere() is { } click && click.Window != 0 && !IsOurs(click.Window)
+            && !Shell.Contains(Native.ClassName(click.Window)) ? click : null;
+
+    static bool IsOurs(nint other)
+    {
+        Native.GetWindowThreadProcessId(other, out var id);
+        return id == Environment.ProcessId;
+    }
+
+    public bool Chosen(Click click)
+    {
+        Native.GetWindowRect(window, out var rect);
+        return Chosen(_hadField, _chat, rect, click.Y);
+    }
+
+    internal static bool Chosen(bool field, bool chat, Native.Rect rect, int clickY) =>
+        field || (chat && clickY > rect.Bottom - Math.Max(90, rect.Height / 8));
 
     string ProcessName()
     {
@@ -116,7 +138,8 @@ sealed class Target(nint window, params string[] toEnd)
                 if (AutomationElement.FocusedElement is not { } focused)
                     return null;
                 var element = focused.Current;
-                var field = element.ControlType == ControlType.Edit || element.ControlType == ControlType.Document;
+                var field = element.ControlType == ControlType.Edit
+                    || (element.ControlType == ControlType.Document && element.FrameworkId != "Chrome");
                 var (atEnd, selected) = field && !element.IsPassword ? Caret(focused) : default;
                 return new Focus(element.IsPassword, field, atEnd, selected);
             }
@@ -148,7 +171,7 @@ sealed class Target(nint window, params string[] toEnd)
 
     public async Task<InsertReport> InsertAsync(string text, bool enter)
     {
-        if (Native.GetForegroundWindow() != window)
+        if (Native.GetForegroundWindow() != window || IsShell)
             return new(InsertResult.WindowChanged, 0);
         for (_touches.Poll(); _touches.Busy; _touches.Poll())
             await Task.Delay(50);
