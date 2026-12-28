@@ -36,6 +36,7 @@ sealed partial class Controller : IDisposable
     bool _hotkeyTold;
     int _notice;
     bool _atOnce;
+    bool _deaf;
     Task _flush = Task.CompletedTask;
     Click? _click;
     bool _switching;
@@ -153,6 +154,11 @@ sealed partial class Controller : IDisposable
         {
             _pill.SetLevel(level);
             _button.SetLevel(level);
+        }
+        if (_dictation.Deaf != _deaf && _obstacle == Obstacle.None)
+        {
+            _deaf = !_deaf;
+            _pill.SetMode(PillMode.Listening, _deaf ? $"Пока ничего не слышу. Микрофон: {_dictation.Source}" : "");
         }
         if (_dictation.Error is not null)
             Run(() => FinishAsync("Распознавание сломалось, подробности в файле errors.log"));
@@ -314,7 +320,7 @@ sealed partial class Controller : IDisposable
             {
                 if (ReferenceEquals(_dictation, mine))
                     _pill.Apply(update);
-            }), _atOnce);
+            }), _atOnce, true, _settings.Microphone);
             _dictation = mine;
         }
         catch (Exception error)
@@ -332,8 +338,10 @@ sealed partial class Controller : IDisposable
         {
             Obstacle.Elevated => "Слушаю. Это окно запущено от администратора, вставить туда не смогу, текст останется здесь",
             Obstacle.Game => "Слушаю. В игру не печатаю, текст останется здесь",
+            _ when _dictation.Missing => $"Выбранный микрофон не подключён, слушаю {_dictation.Source}",
             _ => "",
         });
+        _deaf = false;
         _pill.ShowNear(_target.Window, _button.Bounds);
         _button.SetListening(true);
         _tray.SetListening(true);

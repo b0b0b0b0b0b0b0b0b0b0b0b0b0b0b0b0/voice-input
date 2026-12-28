@@ -31,6 +31,9 @@ sealed class Controller : IDisposable
     Task _flush = Task.CompletedTask;
     string _ready = "", _draft = "", _said = "", _last = "", _trouble = "";
     int _notice;
+    bool _deaf;
+    readonly NativeMenu _microphones = new();
+    (string Id, string Name)[] _known = [];
 
     public Controller(IDesktop desktop, Action exit)
     {
@@ -51,7 +54,11 @@ sealed class Controller : IDisposable
             _settings.Save();
         };
         _meter.Tick += (_, _) => Meter();
-        _sleep.Tick += (_, _) => Unload();
+        _sleep.Tick += (_, _) =>
+        {
+            Unload();
+            FillMicrophones();
+        };
         _sleep.Start();
         MakeTray(exit);
         _settings.Save();
@@ -88,6 +95,11 @@ sealed class Controller : IDisposable
         });
         Choice("Размер кнопки", Settings.Sizes, () => _settings.ButtonSize, size => _settings.ButtonSize = size);
         Choice("Вид кнопки", Settings.Looks, () => _settings.ButtonLook, look => _settings.ButtonLook = look);
+        if (!OperatingSystem.IsMacOS())
+        {
+            menu.Add(new NativeMenuItem("Микрофон") { Menu = _microphones });
+            FillMicrophones();
+        }
         Switch("Запускать вместе с системой", () => _settings.Autostart, on =>
         {
             _settings.Autostart = on;
@@ -211,6 +223,36 @@ sealed class Controller : IDisposable
         }
     }
 
+    async void FillMicrophones()
+    {
+        if (OperatingSystem.IsMacOS())
+            return;
+        var known = await Task.Run(Microphone.List);
+        if (_microphones.Items.Count > 0 && known.SequenceEqual(_known))
+            return;
+        _known = known;
+        _microphones.Items.Clear();
+        Add("", "Как в системе");
+        foreach (var (id, name) in known)
+            Add(id, name);
+        if (_settings.Microphone.Length > 0 && known.All(device => device.Id != _settings.Microphone))
+            Add(_settings.Microphone, _settings.MicrophoneName + " (не подключён)");
+
+        void Add(string id, string name)
+        {
+            var item = new NativeMenuItem(name) { ToggleType = NativeMenuItemToggleType.Radio, IsChecked = _settings.Microphone == id };
+            item.Click += (_, _) =>
+            {
+                if (_settings.Microphone != id)
+                    (_settings.Microphone, _settings.MicrophoneName) = (id, id.Length > 0 ? name : "");
+                foreach (var other in _microphones.Items.OfType<NativeMenuItem>())
+                    other.IsChecked = other == item;
+                _settings.Save();
+            };
+            _microphones.Add(item);
+        }
+    }
+
     async Task CheckAsync()
     {
         if (_state != State.Idle)
@@ -300,8 +342,11 @@ sealed class Controller : IDisposable
                 _draft = update.Draft;
                 if (_state == State.Listening)
                     Show(_trouble, true, _done, _cancel);
-            }), true);
+            }), true, true, _settings.Microphone);
             _dictation = mine;
+            _deaf = false;
+            if (mine.Missing)
+                _trouble = $"Выбранный микрофон не подключён, слушаю {mine.Source}";
         }
         catch (Exception error)
         {
@@ -323,6 +368,12 @@ sealed class Controller : IDisposable
         var level = _dictation.TakeLevel();
         if (level >= 0)
             _pill.Wave.Push(level);
+        if (_dictation.Deaf != _deaf)
+        {
+            _deaf = !_deaf;
+            _trouble = !_deaf ? "" : "Пока ничего не слышу" + (_dictation.Source.Length > 0 ? $". Микрофон: {_dictation.Source}" : ", проверь микрофон");
+            Show(_trouble, true, _done, _cancel);
+        }
         if (_dictation.Error is not null)
             Run(() => FinishAsync("Распознавание сломалось, подробности в файле errors.log"));
         else if (_dictation.Broken)

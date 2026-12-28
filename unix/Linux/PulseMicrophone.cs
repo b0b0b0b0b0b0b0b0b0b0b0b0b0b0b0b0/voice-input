@@ -9,10 +9,55 @@ sealed class PulseMicrophone : IDisposable
     readonly Thread _reader;
     volatile bool _stopping;
 
-    public PulseMicrophone(Action<float[]> received, Action<Exception> broken)
+    public static (string Id, string Name)[] List() => [.. All().Where(device => !device.Id.EndsWith(".monitor"))];
+
+    public static string NameOf(string id)
+    {
+        var all = All();
+        if (all.FirstOrDefault(device => device.Id == id) is { Id: not null } known)
+            return known.Name;
+        var usual = Ask("get-default-source").Trim();
+        return all.FirstOrDefault(device => device.Id == usual).Name ?? "";
+    }
+
+    static (string Id, string Name)[] All()
+    {
+        var found = new List<(string, string)>();
+        var id = "";
+        foreach (var line in Ask("list", "sources").Split('\n', StringSplitOptions.TrimEntries))
+            if (line.StartsWith("Name: "))
+                id = line[6..];
+            else if (line.StartsWith("Description: ") && id.Length > 0)
+            {
+                found.Add((id, line[13..]));
+                id = "";
+            }
+        return [.. found];
+    }
+
+    static string Ask(params string[] question)
+    {
+        try
+        {
+            var start = new ProcessStartInfo("pactl", question) { RedirectStandardOutput = true, RedirectStandardError = true };
+            start.Environment["LC_ALL"] = "C.UTF-8";
+            using var process = Process.Start(start)!;
+            var answer = process.StandardOutput.ReadToEndAsync();
+            if (answer.Wait(2000))
+                return answer.Result;
+            process.Kill();
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            Log.Write(error);
+        }
+        return "";
+    }
+
+    public PulseMicrophone(string id, Action<float[]> received, Action<Exception> broken)
     {
         _process = Process.Start(new ProcessStartInfo("parec",
-            ["--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=60", "--client-name=voice-input"])
+            ["--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=60", "--client-name=voice-input", .. id.Length > 0 ? [$"--device={id}"] : Array.Empty<string>()])
         {
             RedirectStandardOutput = true,
         })!;

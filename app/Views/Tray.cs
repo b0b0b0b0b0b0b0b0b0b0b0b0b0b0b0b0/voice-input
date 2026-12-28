@@ -26,6 +26,9 @@ sealed class Tray : IDisposable
         [
             ("Не использовать", SideButton.Off), ("Ближняя, «Назад»", SideButton.Near), ("Дальняя, «Вперёд»", SideButton.Far),
         ], () => settings.SideButton, button => settings.SideButton = button));
+        var microphones = new ToolStripMenuItem("Микрофон") { DropDownItems = { "" } };
+        microphones.DropDownOpening += (_, _) => FillMicrophones();
+        menu.Items.Add(microphones);
         menu.Items.Add(Switch("Писать сразу в поле, пока говорю", settings.WriteAtOnce, on => settings.WriteAtOnce = on));
         menu.Items.Add(Switch("Убирать слова, сказанные дважды", settings.CleanRepeats, on => settings.CleanRepeats = on));
         menu.Items.Add(Switch("Голосом «отправить» нажимать Enter", settings.SendCommand, on => settings.SendCommand = on));
@@ -49,6 +52,30 @@ sealed class Tray : IDisposable
             if (e.Button == MouseButtons.Left)
                 reveal(true);
         };
+
+        void FillMicrophones()
+        {
+            microphones.DropDownItems.Clear();
+            var known = Desktop.Microphone.List();
+            Add("", "Как в Windows");
+            foreach (var (id, name) in known)
+                Add(id, name);
+            if (settings.Microphone.Length > 0 && known.All(device => device.Id != settings.Microphone))
+                Add(settings.Microphone, settings.MicrophoneName + " (не подключён)");
+
+            void Add(string id, string name)
+            {
+                var item = new ToolStripMenuItem(name.Replace("&", "&&")) { Checked = settings.Microphone == id };
+                item.Click += (_, _) =>
+                {
+                    if (settings.Microphone == id)
+                        return;
+                    (settings.Microphone, settings.MicrophoneName) = (id, id.Length > 0 ? name : "");
+                    changed();
+                };
+                microphones.DropDownItems.Add(item);
+            }
+        }
 
         ToolStripMenuItem Choice<T>(string name, (string Name, T Value)[] options, Func<T> get, Action<T> set)
         {

@@ -22,6 +22,8 @@ sealed class Settings
 
     public string Hotkey { get; set; } = "Pause";
     public SideButton SideButton { get; set; } = SideButton.Off;
+    public string Microphone { get; set; } = "";
+    public string MicrophoneName { get; set; } = "";
     public bool ShowButton { get; set; } = true;
     public ButtonLook ButtonLook { get; set; } = ButtonLook.Dragon;
     public int ButtonSize { get; set => field = Math.Clamp(value, 32, 200); } = 56;

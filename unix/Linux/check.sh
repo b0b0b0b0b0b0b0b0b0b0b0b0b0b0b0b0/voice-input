@@ -16,7 +16,9 @@ pulseaudio --start --exit-idle-time=-1
 sleep 2
 pactl load-module module-null-sink sink_name=room >/dev/null
 pactl set-default-sink room
-pactl set-default-source room.monitor
+pactl load-module module-remap-source master=room.monitor source_name=desk source_properties=device.description=Desk >/dev/null
+pactl load-module module-null-sink sink_name=quiet >/dev/null
+pactl set-default-source quiet.monitor
 openbox &
 picom --backend xrender >/dev/null 2>&1 &
 xsetroot -solid "#3a5a7a"
@@ -39,7 +41,7 @@ sleep 2
 printf 'было до' | xclip -selection clipboard
 printf 'выделено до' | xclip -selection primary
 mkdir -p "$data"
-echo '{ "ButtonSize": 96, "ButtonLook": "Microphone" }' > "$data/settings.json"
+echo '{ "ButtonSize": 96, "ButtonLook": "Microphone", "Microphone": "desk", "MicrophoneName": "Desk" }' > "$data/settings.json"
 VOICE_INPUT_FROM="file://$PWD/dist" bash install.sh >"$out/install.log" 2>&1
 check "установка одной командой" "[ $? = 0 ] && command -v voice-input >/dev/null"
 sleep 6

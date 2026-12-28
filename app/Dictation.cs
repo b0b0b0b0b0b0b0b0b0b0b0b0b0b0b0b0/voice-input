@@ -20,15 +20,17 @@ sealed class Dictation
     volatile bool _cancelled;
     float _level = -1;
     volatile int _silentFrames;
+    volatile float _loudest;
+    volatile int _taken;
 
-    public Dictation(Func<SpeechModel> model, WordFixer fixer, Action<Update> update, bool eager, bool microphone = true)
+    public Dictation(Func<SpeechModel> model, WordFixer fixer, Action<Update> update, bool eager, bool microphone = true, string device = "")
     {
         _model = model;
         _fixer = fixer;
         _update = update;
         _eager = eager;
         if (microphone)
-            _microphone = new Microphone(Push, error =>
+            _microphone = new Microphone(device, Push, error =>
             {
                 Log.Write(error);
                 Broken = true;
@@ -36,6 +38,9 @@ sealed class Dictation
         new Thread(Work) { IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
     }
 
+    public string Source => _microphone?.Name ?? "";
+    public bool Missing => _microphone?.Missing ?? false;
+    public bool Deaf => _taken > 16000 * 6 && _loudest < 0.0008f;
     public float TakeLevel() => Interlocked.Exchange(ref _level, -1);
     public double SilentSeconds => _silentFrames * 0.04;
     public bool Broken { get; private set; }
@@ -47,6 +52,8 @@ sealed class Dictation
         foreach (var sample in samples)
             sum += sample * sample;
         var level = MathF.Sqrt(sum / samples.Length);
+        _taken = Math.Min(_taken + samples.Length, 1 << 24);
+        _loudest = Math.Max(_loudest, level);
         if (level > Volatile.Read(ref _level))
             Volatile.Write(ref _level, level);
         Add(new Item(samples, 0));

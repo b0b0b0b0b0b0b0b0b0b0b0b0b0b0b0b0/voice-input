@@ -9,10 +9,52 @@ sealed class Microphone : IDisposable
     readonly WasapiCapture _capture;
     readonly ManualResetEventSlim _stopped = new();
 
-    public Microphone(Action<float[]> received, Action<Exception> broken)
+    public string Name { get; }
+    public bool Missing { get; }
+
+    public static (string Id, string Name)[] List()
+    {
+        try
+        {
+            using var devices = new MMDeviceEnumerator();
+            var found = new List<(string, string)>();
+            foreach (var device in devices.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+                using (device)
+                    found.Add((device.ID, device.FriendlyName));
+            return [.. found];
+        }
+        catch (COMException error)
+        {
+            Log.Write(error);
+            return [];
+        }
+    }
+
+    static MMDevice? Find(MMDeviceEnumerator devices, string id)
+    {
+        if (id.Length == 0)
+            return null;
+        try
+        {
+            var device = devices.GetDevice(id);
+            if (device.State == DeviceState.Active && device.DataFlow == DataFlow.Capture)
+                return device;
+            device.Dispose();
+        }
+        catch (Exception error) when (error is COMException or ArgumentException)
+        {
+        }
+        return null;
+    }
+
+    public Microphone(string id, Action<float[]> received, Action<Exception> broken)
     {
         using var devices = new MMDeviceEnumerator();
-        _capture = new WasapiCapture(devices.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console), true, 60)
+        var chosen = Find(devices, id);
+        Missing = id.Length > 0 && chosen is null;
+        var device = chosen ?? devices.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+        Name = device.FriendlyName;
+        _capture = new WasapiCapture(device, true, 60)
         {
             WaveFormat = new WaveFormat(16000, 16, 1),
         };

@@ -31,6 +31,7 @@ static class Program
         Snapping();
         Switching();
         Updating();
+        Hearing();
         Covering();
         var link = Path.Combine(Path.GetTempPath(), "Голосовой ввод こんにちは.lnk");
         Shortcut.Create(link, Environment.ProcessPath!, Path.GetTempPath());
@@ -216,6 +217,25 @@ static class Program
         Check("готового нет", false, pill.HasReady);
         pill.Clear();
         Check("очистка", "", pill.Text);
+    }
+
+    static void Hearing()
+    {
+        Check("тишина замечена", true, Deaf(0, 7));
+        Check("рано судить", false, Deaf(0, 5));
+        Check("тихий голос слышно", false, Deaf(0.003f, 7));
+        foreach (var (id, name) in Microphone.List())
+            Check("микрофон с именем", true, id.Length > 0 && name.Length > 0);
+
+        static bool Deaf(float loud, int seconds)
+        {
+            var dictation = new Dictation(() => throw new OperationCanceledException(), new WordFixer(""), _ => { }, true, false);
+            for (var i = 0; i < seconds * 10; i++)
+                dictation.Push(Enumerable.Repeat(loud, 1600).ToArray());
+            var deaf = dictation.Deaf;
+            dictation.CancelAsync().GetAwaiter().GetResult();
+            return deaf;
+        }
     }
 
     static void Updating()
