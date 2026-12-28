@@ -1,0 +1,67 @@
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace VoiceInput;
+
+enum SideButton { Off, Near, Far }
+
+sealed class Settings
+{
+    static readonly JsonSerializerOptions Format = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    public string Hotkey { get; set; } = "Pause";
+    public SideButton SideButton { get; set; } = SideButton.Off;
+    public bool ShowButton { get; set; } = true;
+    public bool WriteAtOnce { get; set; } = true;
+    public bool Autostart { get; set; } = true;
+    public bool SendCommand { get; set; }
+    public string[] AlwaysToEnd { get; set; } =
+        ["Telegram", "AyuGram", "64Gram", "Discord", "DiscordPTB", "DiscordCanary", "Vesktop", "WhatsApp"];
+    public int? ButtonX { get; set; }
+    public int? ButtonY { get; set; }
+
+    public static Settings Load()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Paths.Settings), Format) ?? new();
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return new();
+        }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Paths.Root);
+            File.WriteAllText(Paths.Settings, JsonSerializer.Serialize(this, Format));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Log.Write(error);
+        }
+    }
+}
+
+static class Log
+{
+    public static void Write(Exception error)
+    {
+        try
+        {
+            File.AppendAllText(Paths.Errors, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {error}\n\n");
+        }
+        catch (Exception inner) when (inner is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}

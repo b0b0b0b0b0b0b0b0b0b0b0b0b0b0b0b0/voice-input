@@ -1,0 +1,236 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+using System.Windows.Automation.Text;
+
+namespace VoiceInput.Desktop;
+
+enum Obstacle { None, Password, Elevated, Game }
+
+enum InsertResult { Done, WindowChanged, KeysHeld, Failed, Password, FieldLost }
+
+readonly record struct InsertReport(InsertResult Result, int Sent);
+
+sealed class Target(nint window, params string[] toEnd)
+{
+    static readonly string[] Games = ["GLFW30", "LWJGL", "UnityWndClass", "SDL_app", "UnrealWindow", "Valve001"];
+    static readonly string[] Shell = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+
+    readonly record struct Focus(bool Password, bool Field, bool AtEnd, bool Selected);
+
+    readonly Touches _touches = new(window);
+    readonly string _title = Native.Title(window);
+    bool _hadField;
+    bool _toEnd;
+
+    public nint Window => window;
+    public bool SameTitle => _title == Native.Title(window);
+
+    public static Target Current(params string[] toEnd) => new(Native.GetForegroundWindow(), toEnd);
+
+    public static bool FullScreen(nint window)
+    {
+        if (window == 0 || Shell.Contains(Native.ClassName(window)) || Native.IsZoomed(window))
+            return false;
+        Native.GetWindowRect(window, out var rect);
+        var screen = Native.Monitor(Native.MonitorFromWindow(window, 2)).Monitor;
+        return rect.Left <= screen.Left && rect.Top <= screen.Top
+            && rect.Right >= screen.Right && rect.Bottom >= screen.Bottom;
+    }
+
+    public async Task<Obstacle> CheckAsync()
+    {
+        if (Games.Contains(Native.ClassName(window)))
+            return Obstacle.Game;
+        if (IsElevated(window) && !Environment.IsPrivilegedProcess)
+            return Obstacle.Elevated;
+        var focus = await FocusAsync();
+        _hadField = focus?.Field ?? false;
+        _toEnd = focus?.AtEnd == true || toEnd.Contains(ProcessName(), StringComparer.OrdinalIgnoreCase);
+        _touches.Forget();
+        return focus?.Password == true ? Obstacle.Password : Obstacle.None;
+    }
+
+    static bool IsElevated(nint window)
+    {
+        Native.GetWindowThreadProcessId(window, out var id);
+        if (id == 0)
+            return false;
+        var process = Native.OpenProcess(0x1000, false, id);
+        if (process == 0)
+            return Marshal.GetLastWin32Error() == 5;
+        try
+        {
+            if (!Native.OpenProcessToken(process, 8, out var token))
+                return Marshal.GetLastWin32Error() == 5;
+            try
+            {
+                return Native.GetTokenInformation(token, 20, out var elevated, 4, out _) && elevated != 0;
+            }
+            finally
+            {
+                Native.CloseHandle(token);
+            }
+        }
+        finally
+        {
+            Native.CloseHandle(process);
+        }
+    }
+
+    public void Watch() => _touches.Poll();
+
+    string ProcessName()
+    {
+        Native.GetWindowThreadProcessId(window, out var id);
+        try
+        {
+            using var process = Process.GetProcessById((int)id);
+            return process.ProcessName;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            return "";
+        }
+    }
+
+    internal static (bool AtEnd, bool Selected) Caret(AutomationElement element)
+    {
+        if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var found) || found is not TextPattern pattern)
+            return default;
+        var selection = pattern.GetSelection();
+        if (selection.Length == 0)
+            return default;
+        var selected = selection[0].GetText(1).Length > 0;
+        var rest = pattern.DocumentRange.Clone();
+        rest.MoveEndpointByRange(TextPatternRangeEndpoint.Start, selection[0], TextPatternRangeEndpoint.End);
+        return (string.IsNullOrWhiteSpace(rest.GetText(64).Trim('\u200B', '\uFEFF')), selected);
+    }
+
+    static async Task<Focus?> FocusAsync()
+    {
+        var question = Task.Run<Focus?>(() =>
+        {
+            try
+            {
+                if (AutomationElement.FocusedElement is not { } focused)
+                    return null;
+                var element = focused.Current;
+                var field = element.ControlType == ControlType.Edit || element.ControlType == ControlType.Document;
+                var (atEnd, selected) = field && !element.IsPassword ? Caret(focused) : default;
+                return new Focus(element.IsPassword, field, atEnd, selected);
+            }
+            catch (Exception error) when (error is ElementNotAvailableException or COMException
+                or InvalidOperationException or TimeoutException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        });
+        return await Task.WhenAny(question, Task.Delay(500)) == question ? await question : null;
+    }
+
+    public async Task<bool> ActivateAsync()
+    {
+        if (!Native.IsWindow(window))
+            return false;
+        Native.SetForegroundWindow(window);
+        for (var i = 0; i < 25; i++)
+        {
+            if (Native.GetForegroundWindow() == window)
+            {
+                await Task.Delay(120);
+                return true;
+            }
+            await Task.Delay(20);
+        }
+        return false;
+    }
+
+    public async Task<InsertReport> InsertAsync(string text, bool enter)
+    {
+        if (Native.GetForegroundWindow() != window)
+            return new(InsertResult.WindowChanged, 0);
+        for (_touches.Poll(); _touches.Busy; _touches.Poll())
+            await Task.Delay(50);
+        var focus = await FocusAsync();
+        for (var i = 0; i < 15 && _toEnd && _touches.Moved && focus is { Selected: true, Password: false }; i++)
+        {
+            await Task.Delay(400);
+            _touches.Poll();
+            focus = await FocusAsync();
+        }
+        if (Native.GetForegroundWindow() != window)
+            return new(InsertResult.WindowChanged, 0);
+        if (focus?.Password == true)
+            return new(InsertResult.Password, 0);
+        if (!_touches.Moved && focus is not null)
+        {
+            _toEnd |= focus.Value.AtEnd;
+            _hadField |= focus.Value.Field;
+        }
+        if (_hadField && focus is { Field: false })
+            return new(InsertResult.FieldLost, 0);
+        for (var i = 0; ModifierHeld(); i++)
+        {
+            if (i == 150)
+                return new(InsertResult.KeysHeld, 0);
+            await Task.Delay(20);
+        }
+        text = text.Replace("\r\n", "\n");
+        if (_toEnd && _touches.Moved)
+        {
+            if (!Send([Key(0x11, false), Key(0x23, false, 1), Key(0x23, true, 1), Key(0x11, true)]))
+                return new(InsertResult.Failed, 0);
+            await Task.Delay(60);
+        }
+        for (var start = 0; start < text.Length;)
+        {
+            var end = Math.Min(text.Length, start + 40);
+            if (end < text.Length && char.IsHighSurrogate(text[end - 1]))
+                end--;
+            if (Native.GetForegroundWindow() != window)
+                return new(InsertResult.WindowChanged, start);
+            if (ModifierHeld())
+                return new(InsertResult.KeysHeld, start);
+            if (!Send(Keys(text.AsSpan(start, end - start))))
+                return new(InsertResult.Failed, start);
+            start = end;
+            await Task.Delay(8);
+        }
+        if (enter && SameTitle && Native.GetForegroundWindow() == window)
+        {
+            await Task.Delay(80);
+            Send([Key(0x0D, false), Key(0x0D, true)]);
+        }
+        _touches.Forget();
+        return new(InsertResult.Done, text.Length);
+    }
+
+    static bool ModifierHeld() =>
+        new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => Native.GetAsyncKeyState(key) < 0);
+
+    internal static Native.Input[] Keys(ReadOnlySpan<char> text)
+    {
+        var keys = new List<Native.Input>(text.Length * 2);
+        foreach (var letter in text)
+        {
+            if (letter == '\n')
+            {
+                keys.AddRange([Key(0x10, false), Key(0x0D, false), Key(0x0D, true), Key(0x10, true)]);
+                continue;
+            }
+            keys.Add(Letter(letter, 4));
+            keys.Add(Letter(letter, 6));
+        }
+        return [.. keys];
+    }
+
+    static Native.Input Letter(char letter, uint flags) =>
+        new() { Type = 1, Keyboard = new() { Scan = letter, Flags = flags } };
+
+    static Native.Input Key(ushort key, bool up, uint flags = 0) =>
+        new() { Type = 1, Keyboard = new() { Key = key, Flags = flags | (up ? 2u : 0u) } };
+
+    static bool Send(Native.Input[] keys) =>
+        Native.SendInput((uint)keys.Length, keys, Marshal.SizeOf<Native.Input>()) == keys.Length;
+}

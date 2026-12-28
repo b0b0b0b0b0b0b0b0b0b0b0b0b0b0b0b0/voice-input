@@ -1,0 +1,223 @@
+using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using VoiceInput.Desktop;
+
+namespace VoiceInput.Views;
+
+enum PillMode { Listening, Working, Holding, Notice }
+
+public partial class Pill : Window
+{
+    static readonly Brush Ready = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2));
+    static readonly Brush Gray = new SolidColorBrush(Color.FromRgb(0x8C, 0x8C, 0x8C));
+
+    Run _draft = new();
+    string _shown = "";
+    int _version;
+    bool _applying;
+    nint _handle;
+    int _centerX, _bottom;
+
+    public event Action<int>? Frozen;
+    public event Action? DoneClicked;
+    public event Action? CancelClicked;
+    public event Action? InsertClicked;
+
+    public Pill()
+    {
+        InitializeComponent();
+        Clear();
+        Done.Click += (_, _) => DoneClicked?.Invoke();
+        Cancel.Click += (_, _) => CancelClicked?.Invoke();
+        Insert.Click += (_, _) => InsertClicked?.Invoke();
+        Copy.Click += (_, _) => CopyText();
+        Editor.TextChanged += (_, _) => Edited();
+        Editor.PreviewMouseDown += (_, _) => TakeFocus();
+        DataObject.AddPastingHandler(Editor, (_, paste) => paste.FormatToApply = DataFormats.UnicodeText);
+        Deactivated += (_, _) => Native.SetNoActivate(_handle, true);
+        SizeChanged += (_, _) => Place();
+        var drag = new Drag(Header, () => _handle);
+        drag.Moved += rect =>
+        {
+            _centerX = (rect.Left + rect.Right) / 2;
+            _bottom = rect.Bottom;
+        };
+        SourceInitialized += (_, _) =>
+        {
+            _handle = new WindowInteropHelper(this).Handle;
+            Native.SetNoActivate(_handle, true);
+            HwndSource.FromHwnd(_handle).AddHook(Hook);
+        };
+    }
+
+    public nint Handle => _handle;
+
+    public string Text =>
+        new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).Text.Replace("\r\n", "\n").Trim();
+
+    static nint Hook(nint window, int message, nint w, nint l, ref bool handled)
+    {
+        if (message != Native.WmMouseActivate)
+            return 0;
+        handled = true;
+        return Native.MaNoActivate;
+    }
+
+    void TakeFocus()
+    {
+        if (IsActive)
+            return;
+        Native.SetNoActivate(_handle, false);
+        Native.SetForegroundWindow(_handle);
+        Editor.Focus();
+    }
+
+    public void ShowNear(nint window)
+    {
+        if (!IsVisible)
+        {
+            var work = Native.Monitor(Native.MonitorFromWindow(window, 2)).Work;
+            _centerX = (work.Left + work.Right) / 2;
+            _bottom = work.Bottom - 24;
+            Show();
+        }
+        Place();
+    }
+
+    void Place()
+    {
+        if (_handle == 0 || !Native.GetWindowRect(_handle, out var rect))
+            return;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        var height = (int)Math.Ceiling(ActualHeight * scale);
+        var top = Native.MonitorAt(_centerX, _bottom - 1).Work.Top;
+        Native.Move(_handle, _centerX - rect.Width / 2, Math.Max(top, _bottom - height));
+    }
+
+    internal void SetMode(PillMode mode, string status)
+    {
+        Status.Text = status;
+        Status.Foreground = mode is PillMode.Holding or PillMode.Notice ? Ready : Gray;
+        Dot.Fill = mode == PillMode.Listening ? new SolidColorBrush(Color.FromRgb(0xD6, 0x3A, 0x2C)) : Gray;
+        Halo.Visibility = mode == PillMode.Listening ? Visibility.Visible : Visibility.Hidden;
+        Done.Visibility = mode == PillMode.Listening ? Visibility.Visible : Visibility.Collapsed;
+        Copy.Visibility = Insert.Visibility = mode == PillMode.Holding ? Visibility.Visible : Visibility.Collapsed;
+        Cancel.Visibility = mode == PillMode.Working ? Visibility.Collapsed : Visibility.Visible;
+        Cancel.Content = mode == PillMode.Listening ? "Отмена" : "Закрыть";
+        Editor.Visibility = mode == PillMode.Notice ? Visibility.Collapsed : Visibility.Visible;
+        Editor.IsReadOnly = mode == PillMode.Working;
+    }
+
+    public void SetLevel(float level)
+    {
+        var size = 10 + Math.Min(12, Math.Sqrt(level) * 36);
+        Halo.Width = Halo.Height = size;
+    }
+
+    public void Clear() => SetText("");
+
+    public void SetText(string text)
+    {
+        _applying = true;
+        Editor.Document = new FlowDocument(new Paragraph()) { PagePadding = new Thickness(0) };
+        if (text.Length > 0)
+            Editor.AppendText(text);
+        AddDraft();
+        _applying = false;
+    }
+
+    public void Begin() => _version = 0;
+
+    void AddDraft()
+    {
+        _draft = new Run { Foreground = Gray };
+        _shown = "";
+        if (Editor.Document.Blocks.LastBlock is not Paragraph last)
+            Editor.Document.Blocks.Add(last = new Paragraph());
+        last.Margin = new Thickness(0);
+        last.Inlines.Add(_draft);
+    }
+
+    internal void Apply(Update update)
+    {
+        if (update.Version < _version)
+            return;
+        _applying = true;
+        Editor.BeginChange();
+        if (update.Ready.Length > 0 && _draft.Parent is Paragraph line)
+        {
+            _draft.Text = "";
+            line.Inlines.InsertBefore(_draft, new Run(Spaced(update.Ready)) { Foreground = Ready });
+        }
+        _draft.Text = "";
+        _draft.Text = _shown = Spaced(update.Draft);
+        Editor.EndChange();
+        _applying = false;
+        if (!IsActive)
+            Editor.ScrollToEnd();
+    }
+
+    TextRange ReadyRange() => new(Editor.Document.ContentStart, _draft.ContentStart);
+
+    public bool HasReady => !string.IsNullOrWhiteSpace(ReadyRange().Text);
+
+    public string TakeReady()
+    {
+        var text = ReadyRange().Text.Replace("\r\n", "\n").Trim();
+        var draft = _draft.Text.TrimStart();
+        SetText("");
+        ShowDraft(draft);
+        return text;
+    }
+
+    public void PutBack(string text)
+    {
+        var rest = ReadyRange().Text.Replace("\r\n", "\n").Trim();
+        var draft = _draft.Text.TrimStart();
+        SetText(Speech.Transcriber.Join(text, rest));
+        ShowDraft(draft);
+    }
+
+    void ShowDraft(string draft)
+    {
+        _applying = true;
+        _draft.Text = _shown = Spaced(draft);
+        _applying = false;
+    }
+
+    string Spaced(string text)
+    {
+        if (text.Length == 0)
+            return "";
+        var before = ReadyRange().Text;
+        return before.Length == 0 || char.IsWhiteSpace(before[^1]) ? text : " " + text;
+    }
+
+    void Edited()
+    {
+        if (_applying || (_draft.Parent is not null && _draft.Text == _shown))
+            return;
+        _applying = true;
+        new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd)
+            .ApplyPropertyValue(TextElement.ForegroundProperty, Ready);
+        AddDraft();
+        _applying = false;
+        Frozen?.Invoke(++_version);
+    }
+
+    void CopyText()
+    {
+        try
+        {
+            Clipboard.SetDataObject(Text, true);
+            Status.Text = "Скопировал";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            Status.Text = "Буфер обмена занят другой программой, нажми ещё раз";
+        }
+    }
+}

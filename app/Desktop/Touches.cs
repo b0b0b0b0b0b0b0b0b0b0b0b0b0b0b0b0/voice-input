@@ -1,0 +1,41 @@
+namespace VoiceInput.Desktop;
+
+sealed class Touches(nint window)
+{
+    static readonly int[] Editing = [0x08, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 'A', 'V', 'X', 'Z'];
+    static readonly int[] Typing =
+        [0x01, 0x20, 0x21, 0x22, .. Editing, .. Enumerable.Range(0x30, 0x2B), .. Enumerable.Range(0xBA, 0x25)];
+
+    static readonly TimeSpan Calm = TimeSpan.FromMilliseconds(1200);
+
+    DateTime _last;
+
+    public bool Moved { get; private set; }
+    public bool Busy => DateTime.Now - _last < Calm;
+
+    public void Poll()
+    {
+        var command = Native.GetAsyncKeyState(0x11) < 0 || Native.GetAsyncKeyState(0x12) < 0;
+        var pressed = false;
+        foreach (var key in Typing)
+            if ((Native.GetAsyncKeyState(key) & 0x8001) != 0)
+                pressed |= key == 0x01 ? OverWindow() : !command || Editing.Contains(key);
+        if (!pressed || Native.GetForegroundWindow() != window)
+            return;
+        Moved = true;
+        _last = DateTime.Now;
+    }
+
+    bool OverWindow()
+    {
+        Native.GetCursorPos(out var point);
+        return Native.GetAncestor(Native.WindowFromPoint(point), 2) == window;
+    }
+
+    public void Forget()
+    {
+        foreach (var key in Typing)
+            Native.GetAsyncKeyState(key);
+        Moved = false;
+    }
+}
