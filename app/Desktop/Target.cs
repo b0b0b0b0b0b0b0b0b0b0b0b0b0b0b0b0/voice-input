@@ -14,15 +14,19 @@ readonly record struct InsertReport(InsertResult Result, int Sent);
 sealed class Target(nint window, params string[] toEnd)
 {
     static readonly string[] Games = ["GLFW30", "LWJGL", "UnityWndClass", "SDL_app", "UnrealWindow", "Valve001"];
-    static readonly string[] Shell = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+    static readonly string[] Shell =
+        ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"];
 
-    readonly record struct Focus(bool Password, bool Field, bool AtEnd, bool Selected);
+    static readonly string[] Popups = ["Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "#32768"];
+
+    readonly record struct Focus(bool Password, bool Field, bool AtEnd, bool Selected, System.Windows.Rect Place);
 
     readonly Touches _touches = new(window);
     readonly string _title = Native.Title(window);
     bool _hadField;
     bool _toEnd;
     bool _chat;
+    System.Windows.Rect _place;
 
     public nint Window => window;
     public bool IsShell => window == 0 || Shell.Contains(Native.ClassName(window));
@@ -48,6 +52,7 @@ sealed class Target(nint window, params string[] toEnd)
             return Obstacle.Elevated;
         var focus = await FocusAsync();
         _hadField = focus?.Field ?? false;
+        _place = focus?.Place ?? System.Windows.Rect.Empty;
         _chat = toEnd.Contains(ProcessName(), StringComparer.OrdinalIgnoreCase);
         _toEnd = _chat || focus?.AtEnd == true;
         _touches.Forget();
@@ -87,6 +92,28 @@ sealed class Target(nint window, params string[] toEnd)
         _touches.TakeElsewhere() is { } click && click.Window != 0 && !IsOurs(click.Window)
             && !Shell.Contains(Native.ClassName(click.Window)) ? click : null;
 
+    public bool Calm => _touches.Calmed && !ModifierHeld();
+    public bool Open => Native.IsWindow(window) && !Native.IsIconic(window);
+
+    public static bool Popup(nint front) => IsOurs(front) || Popups.Contains(Native.ClassName(front));
+
+    public static bool CanLeave(nint front) => !FullScreen(front) && !Games.Contains(Native.ClassName(front));
+
+    static bool CanRestore(nint front) =>
+        front != 0 && !IsOurs(front) && !Shell.Contains(Native.ClassName(front)) && Native.IsWindow(front);
+
+    public async Task<InsertReport> ReturnAndInsertAsync(string text, bool enter)
+    {
+        var front = Native.GetForegroundWindow();
+        var away = front != window;
+        if (away && (IsShell || !CanLeave(front) || !await ActivateAsync()))
+            return new(InsertResult.WindowChanged, 0);
+        var report = await InsertAsync(text, enter);
+        if (away && CanRestore(front) && Native.GetForegroundWindow() == window)
+            await new Target(front).ActivateAsync();
+        return report;
+    }
+
     static bool IsOurs(nint other)
     {
         Native.GetWindowThreadProcessId(other, out var id);
@@ -96,7 +123,8 @@ sealed class Target(nint window, params string[] toEnd)
     public bool Chosen(Click click)
     {
         Native.GetWindowRect(window, out var rect);
-        return Chosen(_hadField, _chat, rect, click.Y);
+        var inside = _hadField && (_place.IsEmpty || _place.Contains(click.X, click.Y));
+        return Chosen(inside, _chat, rect, click.Y);
     }
 
     internal static bool Chosen(bool field, bool chat, Native.Rect rect, int clickY) =>
@@ -141,7 +169,7 @@ sealed class Target(nint window, params string[] toEnd)
                 var field = element.ControlType == ControlType.Edit
                     || (element.ControlType == ControlType.Document && element.FrameworkId != "Chrome");
                 var (atEnd, selected) = field && !element.IsPassword ? Caret(focused) : default;
-                return new Focus(element.IsPassword, field, atEnd, selected);
+                return new Focus(element.IsPassword, field, atEnd, selected, element.BoundingRectangle);
             }
             catch (Exception error) when (error is ElementNotAvailableException or COMException
                 or InvalidOperationException or TimeoutException or UnauthorizedAccessException or ArgumentException)
@@ -156,6 +184,9 @@ sealed class Target(nint window, params string[] toEnd)
     {
         if (!Native.IsWindow(window))
             return false;
+        if (Native.IsIconic(window))
+            Native.ShowWindow(window, 9);
+        Send([new Native.Input()]);
         Native.SetForegroundWindow(window);
         for (var i = 0; i < 25; i++)
         {

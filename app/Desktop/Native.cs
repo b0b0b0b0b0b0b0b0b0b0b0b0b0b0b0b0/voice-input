@@ -79,6 +79,10 @@ static class Native
     [DllImport("user32.dll")]
     public static extern bool IsWindow(nint window);
     [DllImport("user32.dll")]
+    public static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(nint window, int how);
+    [DllImport("user32.dll")]
     public static extern bool IsZoomed(nint window);
     [DllImport("user32.dll")]
     public static extern bool GetWindowRect(nint window, out Rect rect);

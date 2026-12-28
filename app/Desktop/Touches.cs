@@ -11,18 +11,25 @@ sealed class Touches(nint window)
     static readonly TimeSpan Calm = TimeSpan.FromMilliseconds(1200);
 
     DateTime _last;
+    DateTime _any;
     Click? _elsewhere;
 
     public bool Moved { get; private set; }
+    public bool Calmed => DateTime.Now - _any >= Calm;
     public bool Busy => DateTime.Now - _last < Calm;
 
     public void Poll()
     {
         var command = Native.GetAsyncKeyState(0x11) < 0 || Native.GetAsyncKeyState(0x12) < 0;
         var pressed = false;
+        if (command || Native.GetAsyncKeyState(0x02) < 0 || Native.GetAsyncKeyState(0x5B) < 0)
+            _any = DateTime.Now;
         foreach (var key in Typing)
             if ((Native.GetAsyncKeyState(key) & 0x8001) != 0)
+            {
+                _any = DateTime.Now;
                 pressed |= key == 0x01 ? OverWindow() : !command || Editing.Contains(key);
+            }
         if (!pressed || Native.GetForegroundWindow() != window)
             return;
         Moved = true;

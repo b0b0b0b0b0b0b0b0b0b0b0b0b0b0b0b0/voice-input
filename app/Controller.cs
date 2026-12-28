@@ -156,7 +156,14 @@ sealed partial class Controller : IDisposable
             Run(() => FinishAsync("Долго было тихо, я выключил микрофон"));
         else if (_atOnce && _flush.IsCompleted && !_pill.IsActive && _pill.HasReady && DateTime.Now >= _nextFlush)
         {
-            if (Native.GetForegroundWindow() == _target.Window && !_target.IsShell)
+            var front = Native.GetForegroundWindow();
+            if (_target.IsShell)
+                _pill.SetMode(PillMode.Listening, "Щёлкни в поле, куда писать");
+            else if (front == _target.Window)
+                Run(() => _flush = FlushAsync());
+            else if (_switching || !_target.Calm || Target.Popup(front))
+                return;
+            else if (_target.Open && Target.CanLeave(front))
                 Run(() => _flush = FlushAsync());
             else
                 _pill.SetMode(PillMode.Listening, Explain(InsertResult.WindowChanged));
@@ -288,9 +295,10 @@ sealed partial class Controller : IDisposable
             (text, enter) = TakeSend(text);
         var full = text.Length > 0 && !enter ? text + " " : text;
         var report = new InsertReport(InsertResult.Failed, 0);
+        var away = Native.GetForegroundWindow() != _target.Window;
         try
         {
-            report = await _target.InsertAsync(full, enter);
+            report = await _target.ReturnAndInsertAsync(full, enter);
         }
         finally
         {
@@ -298,7 +306,7 @@ sealed partial class Controller : IDisposable
             if (report.Result != InsertResult.Done)
                 _pill.PutBack(full[Math.Min(report.Sent, full.Length)..].Trim());
         }
-        _nextFlush = DateTime.Now.AddSeconds(report.Result == InsertResult.Done ? 0 : 1);
+        _nextFlush = DateTime.Now.AddSeconds(away ? 2 : report.Result == InsertResult.Done ? 0 : 1);
         if (_state == State.Listening)
             _pill.SetMode(PillMode.Listening,
                 report.Result == InsertResult.Done ? "" : Explain(report.Result));
@@ -306,7 +314,7 @@ sealed partial class Controller : IDisposable
 
     static string Explain(InsertResult result) => result switch
     {
-        InsertResult.WindowChanged => "Щёлкни в поле, куда писать дальше",
+        InsertResult.WindowChanged => "Допишу в прежнее поле, когда смогу вернуться в то окно",
         InsertResult.KeysHeld => "Допишу, когда отпустишь Ctrl, Alt, Shift или Win",
         InsertResult.Password => "Это поле с паролем, туда не пишу",
         InsertResult.FieldLost => "Допишу, когда щёлкнешь в поле",
@@ -387,11 +395,6 @@ sealed partial class Controller : IDisposable
                 : "В игру не печатаю. Скопируй текст или вставь в другое окно");
             return;
         }
-        if (_pill.IsActive && !await _target.ActivateAsync())
-        {
-            Hold("Не получилось вернуться в окно. Щёлкни в поле и нажми «Вставить»");
-            return;
-        }
         await InsertAsync(text);
     }
 
@@ -427,7 +430,7 @@ sealed partial class Controller : IDisposable
         if (_settings.SendCommand)
             (text, enter) = TakeSend(text);
         var full = text.Length > 0 && !enter ? text + " " : text;
-        var report = await _target.InsertAsync(full, enter);
+        var report = await _target.ReturnAndInsertAsync(full, enter);
         _said += full[..Math.Min(report.Sent, full.Length)];
         if (report.Result == InsertResult.Done)
         {
@@ -440,7 +443,7 @@ sealed partial class Controller : IDisposable
         var tail = report.Sent > 0 ? ". Здесь то, что не успело вставиться" : "";
         Hold(report.Result switch
         {
-            InsertResult.WindowChanged => "Окно сменилось, вслепую не вставляю. Щёлкни в поле и нажми «Вставить»",
+            InsertResult.WindowChanged => "Не смог вернуться в прежнее окно. Щёлкни в поле и нажми «Вставить»",
             InsertResult.KeysHeld => "Зажата клавиша Ctrl, Alt, Shift или Win. Отпусти её и нажми «Вставить»",
             InsertResult.Password => "Это поле с паролем, туда не пишу",
             InsertResult.FieldLost => "Курсор ушёл из поля. Щёлкни в него и нажми «Вставить»",
