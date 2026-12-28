@@ -72,7 +72,7 @@ static class Live
         check($"{kind}: окно на месте", form.Invoke(() => form.Handle), target.Window);
         await target.CheckAsync();
         check($"{kind}: пишет", InsertResult.Done, (await target.InsertAsync("раз", false)).Result);
-        check($"{kind}: текст в поле", "раз", Text(first));
+        check($"{kind}: текст в поле", "раз", await ArrivedAsync(first, "раз"));
         await WatchAsync(target);
         await ClickAsync(first);
         await WatchAsync(target);
@@ -91,13 +91,20 @@ static class Live
             await ClickAsync(toFirst);
             await WatchAsync(target);
             check($"{kind}: вернулся и дописал", InsertResult.Done, (await target.InsertAsync(" три", false)).Result);
-            check($"{kind}: всё в своём чате", "раз два три", Text(first));
+            check($"{kind}: всё в своём чате", "раз два три", await ArrivedAsync(first, "раз два три"));
             check($"{kind}: второй чат так и пуст", "", Text(second));
         }
         form.Invoke(form.Close);
         thread.Join();
 
         string Text(TextBox box) => form.Invoke(() => box.Text);
+
+        async Task<string> ArrivedAsync(TextBox box, string text)
+        {
+            for (var i = 0; i < 40 && Text(box) != text; i++)
+                await Task.Delay(50);
+            return Text(box);
+        }
 
         async Task ClickAsync(Control control)
         {
