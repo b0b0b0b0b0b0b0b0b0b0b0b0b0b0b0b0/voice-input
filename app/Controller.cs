@@ -221,14 +221,14 @@ sealed partial class Controller : IDisposable
             return;
         }
         _notice++;
-        _pill.SetMode(PillMode.Notice, "Скачиваю модель");
+        _pill.SetMode(PillMode.Loading, "Скачиваю модель");
         _pill.ShowNear(Native.GetForegroundWindow(), _button.Bounds);
         try
         {
             await ModelStore.DownloadAsync(Paths.Models, ModelStore.Files, new Progress<double>(share =>
             {
                 if (_state == State.Loading)
-                    _pill.SetMode(PillMode.Notice, $"Скачиваю модель, {share:P0}");
+                    _pill.SetMode(PillMode.Loading, $"Скачиваю модель, {share:P0}");
             }));
             Notice($"Готово. Щёлкни в поле, нажми {_settings.Hotkey} или кнопку на экране и говори");
         }
@@ -249,7 +249,7 @@ sealed partial class Controller : IDisposable
         }
         _state = State.Loading;
         _notice++;
-        _pill.SetMode(PillMode.Notice, "Проверяю обновления");
+        _pill.SetMode(PillMode.Loading, "Проверяю обновления");
         _pill.ShowNear(Native.GetForegroundWindow(), _button.Bounds);
         try
         {
@@ -272,9 +272,9 @@ sealed partial class Controller : IDisposable
             await Updates.DownloadAsync(release, file, new Progress<double>(share =>
             {
                 if (_state == State.Loading)
-                    _pill.SetMode(PillMode.Notice, $"Скачиваю версию {release.Version}, {share:P0}");
+                    _pill.SetMode(PillMode.Loading, $"Скачиваю версию {release.Version}, {share:P0}");
             }));
-            _pill.SetMode(PillMode.Notice, "Ставлю и перезапускаюсь");
+            _pill.SetMode(PillMode.Loading, "Ставлю и перезапускаюсь");
             Setup.Update(file);
             if (Paths.Portable)
                 Application.Current.Shutdown();

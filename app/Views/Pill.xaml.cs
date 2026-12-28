@@ -8,7 +8,7 @@ using VoiceInput.Desktop;
 
 namespace VoiceInput.Views;
 
-enum PillMode { Listening, Working, Holding, Notice }
+enum PillMode { Listening, Working, Holding, Notice, Loading }
 
 public partial class Pill : Window
 {
@@ -138,8 +138,8 @@ public partial class Pill : Window
         Done.Visibility = mode == PillMode.Listening ? Visibility.Visible : Visibility.Collapsed;
         Copy.Visibility = Insert.Visibility = mode == PillMode.Holding ? Visibility.Visible : Visibility.Collapsed;
         Cancel.Visibility = mode == PillMode.Working ? Visibility.Collapsed : Visibility.Visible;
-        Cancel.Content = mode == PillMode.Listening ? "Отмена" : "Закрыть";
-        Editor.Visibility = mode == PillMode.Notice ? Visibility.Collapsed : Visibility.Visible;
+        Cancel.Content = mode switch { PillMode.Listening => "Отмена", PillMode.Loading => "Скрыть", _ => "Закрыть" };
+        Editor.Visibility = mode is PillMode.Notice or PillMode.Loading ? Visibility.Collapsed : Visibility.Visible;
         Editor.IsReadOnly = mode == PillMode.Working;
     }
 
