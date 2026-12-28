@@ -93,6 +93,7 @@ sealed class Controller : IDisposable
             _settings.Autostart = on;
             _desktop.SetAutostart(on);
         });
+        Switch("Убирать слова, сказанные дважды", () => _settings.CleanRepeats, on => _settings.CleanRepeats = on);
         Add("Открыть словарь", () =>
         {
             WordFixer.Load();
@@ -246,7 +247,7 @@ sealed class Controller : IDisposable
         {
             _desktop.Begin();
             Dictation? mine = null;
-            mine = new Dictation(Model, WordFixer.Load(), update => Dispatcher.UIThread.Post(() =>
+            mine = new Dictation(Model, WordFixer.Load(_settings.CleanRepeats), update => Dispatcher.UIThread.Post(() =>
             {
                 if (!ReferenceEquals(_dictation, mine))
                     return;
@@ -291,7 +292,10 @@ sealed class Controller : IDisposable
     {
         var text = _ready;
         _ready = "";
-        var done = await _desktop.InsertAsync(text + " ");
+        var lead = Transcriber.Lead(text, _said.Length == 0);
+        if (_state == State.Finishing)
+            lead += " ";
+        var done = lead.Length == 0 || await _desktop.InsertAsync(lead);
         if (done)
             _said = Transcriber.Join(_said, text);
         else
