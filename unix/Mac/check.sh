@@ -29,6 +29,12 @@ say -v Milena -o "$out/voice.aiff" "Привет, это проверка гол
 afconvert -f WAVE -d LEI16@16000 -c 1 "$out/voice.aiff" "$out/voice.wav"
 "$program" --recognize "$out/voice.wav" | tee "$out/text.txt"
 check "речь распознана" "grep -qi погода $out/text.txt"
+kind=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+dotnet publish unix -c Release -r "osx-$kind" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Checks=true -o dist/check/publish --nologo -v q
+tester="$PWD/dist/check/Voice Input.app"
+cp -R "/Applications/Voice Input.app" "$tester"
+cp dist/check/publish/voice-input "$tester/Contents/MacOS/"
+codesign --force -s - "$tester"
 touch "$out/field.txt"
 open -g "/Applications/Voice Input.app"
 sleep 5
@@ -36,18 +42,6 @@ open -e "$out/field.txt"
 sleep 3
 pkill UserNotificationCenter
 pkill universalAccessAuthWarn
-open -g -n -W "/Applications/Voice Input.app" --args --type "НЕЛЬЗЯ" &
-sleep 1.5
-open -a TextEdit
-wait $!
-sleep 8
-check "чужая программа через нас не печатает" "! grep -q НЕЛЬЗЯ $out/field.txt"
-kind=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
-dotnet publish unix -c Release -r "osx-$kind" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Checks=true -o dist/check/publish --nologo -v q
-tester="$PWD/dist/check/Voice Input.app"
-cp -R "/Applications/Voice Input.app" "$tester"
-cp dist/check/publish/voice-input "$tester/Contents/MacOS/"
-codesign --force -s - "$tester"
 printf 'было до' | pbcopy
 open -g -n -W --stdout "$PWD/$out/type.log" --stderr "$PWD/$out/type.log" "$tester" --args --type "Привет с Мака" &
 sleep 1.5
@@ -59,6 +53,13 @@ for i in $(seq 40); do grep -q Мака "$out/field.txt" && break; sleep 1; done
 echo "в поле: $(cat "$out/field.txt")"
 check "вставка в чужую программу" "grep -q 'Привет с Мака' $out/field.txt"
 check "буфер вернулся" "[ \"\$(pbpaste)\" = 'было до' ]"
+open -g -n -W "/Applications/Voice Input.app" --args --type "НЕЛЬЗЯ" &
+sleep 1.5
+open -a TextEdit
+wait $!
+sleep 8
+check "поле на месте" "grep -q 'Привет с Мака' $out/field.txt"
+check "чужая программа через нас не печатает" "! grep -q НЕЛЬЗЯ $out/field.txt"
 "$program" --toggle
 sleep 3
 screencapture -x "$out/4-toggle.png"

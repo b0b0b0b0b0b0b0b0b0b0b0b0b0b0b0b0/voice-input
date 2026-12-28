@@ -110,6 +110,12 @@ jobs:
           known=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
           if grep -qxF "v$version" <<< "$known"; then
             echo "v$version уже выпущена"
+            mac() { gh release view "$1" --json assets --jq '.assets[] | select(.name == "voice-input-mac-x64.tar.gz") | .digest'; }
+            before=$(gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]' | grep -vxF "v$version" | sort -V | tail -1)
+            if [ "$(mac "v$version")" = "$(mac "$before")" ]; then
+              echo "Для Мака там файлы от $before, доложу новые"
+              echo "tag=v$version" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
           gh release download --pattern 'voice-input-mac-*' --dir files
