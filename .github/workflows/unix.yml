@@ -39,15 +39,7 @@ jobs:
           name: release-ubuntu
           path: dist/voice-input.deb
   mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - kind: arm64
-            runner: macos-15
-          - kind: x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -58,16 +50,20 @@ jobs:
         with:
           path: ~/Library/Application Support/voice-input/models
           key: model-${{ hashFiles('app/Speech/ModelStore.cs') }}-mac
-      - name: Программа
-        run: bash unix/Mac/pack.sh ${{ matrix.kind }}
+      - name: Программа для новых Маков
+        run: |
+          bash unix/Mac/pack.sh arm64
+          [ "$(lipo -archs 'dist/mac/Voice Input.app/Contents/MacOS/voice-input')" = arm64 ]
+      - name: Программа для Маков на Intel
+        run: bash unix/Mac/pack.sh x64
       - name: Проверка вживую
         run: bash unix/Mac/check.sh
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: shots-mac-${{ matrix.kind }}
+          name: shots-mac-x64
           path: dist/shots
       - uses: actions/upload-artifact@v6
         with:
-          name: release-mac-${{ matrix.kind }}
+          name: release-mac
           path: dist/*.tar.gz

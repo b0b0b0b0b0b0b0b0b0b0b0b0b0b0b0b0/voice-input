@@ -107,3 +107,28 @@ jobs:
           ls -l files
           [ "$(ls files | wc -l)" = 5 ]
           gh release create "v$version" files/* --target "$GITHUB_SHA" --title "Голосовой ввод $version" --notes-file release-notes.md
+  new-mac:
+    needs: unix
+    runs-on: macos-15
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-mac
+          path: dist
+      - uses: actions/cache@v5
+        with:
+          path: ~/Library/Application Support/voice-input/models
+          key: model-${{ hashFiles('app/Speech/ModelStore.cs') }}-mac
+      - name: Проверка вживую
+        run: |
+          mkdir -p dist/mac
+          tar -xzf dist/voice-input-mac-arm64.tar.gz -C dist/mac
+          bash unix/Mac/check.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: shots-mac-arm64
+          path: dist/shots
