@@ -19,6 +19,19 @@ sealed class WordFixer
 
     public WordFixer(string text)
     {
+        var pairs = Pairs(text);
+        foreach (var (heard, written) in pairs.OrderByDescending(pair => pair.Heard.Length))
+        {
+            var body = string.Join(@"[\s\-]+", heard.TrimEnd('*').Split([' ', '-'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(word => Regex.Escape(word).Replace("ё", "[её]").Replace("Ё", "[её]")));
+            var ending = heard.EndsWith('*') ? @"\p{L}{0,3}" : "";
+            _rules.Add((new Regex($@"(?<![\p{{L}}\d]){body}{ending}(?![\p{{L}}\d])",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), written));
+        }
+    }
+
+    static List<(string Heard, string Written)> Pairs(string text)
+    {
         var pairs = new List<(string Heard, string Written)>();
         foreach (var raw in text.Split('\n'))
         {
@@ -31,20 +44,53 @@ sealed class WordFixer
                 if (heard.Any(char.IsLetterOrDigit))
                     pairs.Add((heard, written));
         }
-        foreach (var (heard, written) in pairs.OrderByDescending(pair => pair.Heard.Length))
+        return pairs;
+    }
+
+    static string Plain(string heard) => heard.TrimEnd('*').ToLowerInvariant().Replace('ё', 'е').Replace('-', ' ');
+
+    internal static string Fresh(string starter, string mine, string delivered)
+    {
+        var known = Pairs(mine).Select(pair => Plain(pair.Heard)).Concat(delivered.Split('\n').Select(line => Plain(line.Trim()))).ToHashSet();
+        return string.Concat(Pairs(starter).Where(pair => !known.Contains(Plain(pair.Heard)))
+            .GroupBy(pair => pair.Written, pair => pair.Heard)
+            .Select(group => $"{group.Key} = {string.Join(", ", group)}{Environment.NewLine}"));
+    }
+
+    static void Deliver()
+    {
+        var all = string.Join('\n', Pairs(Starter).Select(pair => pair.Heard));
+        var delivered = File.Exists(Paths.Delivered) ? File.ReadAllText(Paths.Delivered) : "";
+        if (!File.Exists(Paths.Dictionary))
+            File.WriteAllText(Paths.Dictionary, Starter);
+        else if (delivered == all)
+            return;
+        else
         {
-            var body = string.Join(@"[\s\-]+", heard.TrimEnd('*').Split([' ', '-'], StringSplitOptions.RemoveEmptyEntries)
-                .Select(word => Regex.Escape(word).Replace("ё", "[её]").Replace("Ё", "[её]")));
-            var ending = heard.EndsWith('*') ? @"\p{L}{0,3}" : "";
-            _rules.Add((new Regex($@"(?<![\p{{L}}\d]){body}{ending}(?![\p{{L}}\d])",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), written));
+            using var reader = new StreamReader(Paths.Dictionary);
+            var mine = reader.ReadToEnd();
+            var encoding = reader.CurrentEncoding;
+            reader.Dispose();
+            var fresh = Fresh(Starter, mine, delivered);
+            if (fresh.Length > 0)
+                File.AppendAllText(Paths.Dictionary, (mine.Length == 0 || mine.EndsWith('\n') ? "" : Environment.NewLine)
+                    + Environment.NewLine + "# Пришло с обновлением" + Environment.NewLine + fresh, encoding);
         }
+        File.WriteAllText(Paths.Delivered, all);
     }
 
     public static WordFixer Load(bool clean = true)
     {
+        try
+        {
+            Deliver();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Log.Write(error);
+        }
         if (!File.Exists(Paths.Dictionary))
-            File.WriteAllText(Paths.Dictionary, Starter);
+            return new WordFixer(Starter) { Clean = clean };
         return new WordFixer(File.ReadAllText(Paths.Dictionary)) { Clean = clean };
     }
 

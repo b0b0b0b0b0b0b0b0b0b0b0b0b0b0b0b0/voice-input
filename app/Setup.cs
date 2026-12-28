@@ -202,7 +202,7 @@ static class Setup
         try
         {
             StopOthers();
-            foreach (var file in new[] { Table, Menu, Paths.Settings, Paths.Dictionary, Paths.Errors, Path.Combine(Folder, Notices) })
+            foreach (var file in new[] { Table, Menu, Paths.Settings, Paths.Dictionary, Paths.Delivered, Paths.Errors, Path.Combine(Folder, Notices) })
                 File.Delete(file);
             if (Directory.Exists(Fetched))
                 Directory.Delete(Fetched, true);

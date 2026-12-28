@@ -20,5 +20,6 @@ static class Paths
     public static string Models => Path.Combine(Root, "models");
     public static string Settings => Path.Combine(Root, "settings.json");
     public static string Dictionary => Path.Combine(Root, "dictionary.txt");
+    public static string Delivered => Path.Combine(Root, "dictionary.known");
     public static string Errors => Path.Combine(Root, "errors.log");
 }

@@ -88,6 +88,10 @@ static class Program
         Check("слитно", "Поставь Fabric, а не NeoForge, иначе", fixer.Fix("Поставь фабрик, а неупорш, иначе"));
         Check("OBS", "Включи OBS заранее. Абсолютно.", fixer.Fix("Включи АБС заранее. Абсолютно."));
         Check("GPT", "Доступ к GPT-4 и GPT", fixer.Fix("Доступ к ГБТ 4 и ГПТ"));
+        Check("YouTube", "Включи YouTube Music на YouTube, скачай с Мака", fixer.Fix("Включи Ютуб Мьюзик на ютуб, скачай с Mac'а"));
+        Check("ChatGPT", "Спроси ChatGPT", fixer.Fix("Спроси чат ГПТ"));
+        Check("новые слова", "Б = бб, ббб" + Environment.NewLine, WordFixer.Fresh("А = аа, ааа\nБ = бб, ббб", "Своё = аа", "ааа"));
+        Check("удалённое не вернулось", "", WordFixer.Fresh("А = аа", "", "аа"));
         Check("пак", "Ресурспак готов", fixer.Fix("Ресурс Пак готов"));
         Check("отправить", ("Привет.", true), Controller.TakeSend("Привет. Отправить."));
         Check("не команда", ("Не забудь отправить", false), Controller.TakeSend("Не забудь отправить"));
