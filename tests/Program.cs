@@ -178,10 +178,15 @@ static class Program
             var small = ModelStore.Files.Where(file => file.Size < 1_000_000).ToArray();
             var part = Path.Combine(folder, small[0].Path) + ".part";
             Directory.CreateDirectory(Path.GetDirectoryName(part)!);
-            File.WriteAllBytes(part, File.ReadAllBytes(Path.Combine(Paths.Models, small[0].Path))[..3000]);
+            File.WriteAllText(part, "старый обрывок");
             Task.Run(() => ModelStore.DownloadAsync(folder, small, new Progress<double>())).GetAwaiter().GetResult();
             foreach (var file in small)
                 Check("скачался " + Path.GetFileName(file.Path), file.Size, new FileInfo(Path.Combine(folder, file.Path)).Length);
+            var big = ModelStore.Files.Where(file => file.Size is > 1_000_000 and < 5_000_000).ToArray();
+            var peak = 0.0;
+            Task.Run(() => ModelStore.DownloadAsync(folder, big, new Progress<double>(share => peak = Math.Max(peak, share)))).GetAwaiter().GetResult();
+            Check("файлы побольше", big.Length, big.Count(file => new FileInfo(Path.Combine(folder, file.Path)).Length == file.Size));
+            Check("обрывков не осталось", 0, Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories).Count(file => file.EndsWith(".part") || file.EndsWith(".map")));
             Check("неполная модель", false, ModelStore.Ready(folder));
             Check("модель на месте", true, ModelStore.Ready(Paths.Models));
         }

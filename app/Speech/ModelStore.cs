@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
 
 namespace VoiceInput.Speech;
 
@@ -12,6 +13,12 @@ static class ModelStore
 {
     const string Live = "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/";
     const string Final = "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/8dc5855a691fb7f77081a46bf74c33980647c137/";
+
+    const string Mirror = "https://github.com/b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0/voice-input/releases/download/model-gigaam-v4/";
+    const int Piece = 8 * 1024 * 1024, Streams = 6, Attempts = 10;
+    static readonly TimeSpan Patience = TimeSpan.FromSeconds(8);
+
+    static int _source;
 
     static readonly HttpClient Client = new() { Timeout = Timeout.InfiniteTimeSpan };
 
@@ -55,23 +62,13 @@ static class ModelStore
     static async Task FetchAsync(string folder, ModelFile file, Action<long> report)
     {
         var target = Path.Combine(folder, file.Path);
-        var part = target + ".part";
+        var (part, map) = (target + ".part", target + ".map");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                await AppendAsync(file, part, report);
-                break;
-            }
-            catch (Exception error) when (attempt < 8 && error is (HttpRequestException or IOException or OperationCanceledException))
-            {
-                await Task.Delay(TimeSpan.FromSeconds(attempt * 2));
-            }
-        }
+        await FillAsync(file, part, map, report);
         string hash;
         await using (var stream = File.OpenRead(part))
             hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream));
+        File.Delete(map);
         if (hash != file.Hash)
         {
             File.Delete(part);
@@ -80,30 +77,71 @@ static class ModelStore
         File.Move(part, target, true);
     }
 
-    static async Task AppendAsync(ModelFile file, string part, Action<long> report)
+    static async Task FillAsync(ModelFile file, string part, string map, Action<long> report)
     {
-        await using var output = new FileStream(part, FileMode.Append);
-        if (output.Position >= file.Size)
-            return;
-        using var request = new HttpRequestMessage(HttpMethod.Get, file.Address);
-        if (output.Position > 0)
-            request.Headers.Range = new RangeHeaderValue(output.Position, null);
-        using var reply = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        var count = (int)((file.Size + Piece - 1) / Piece);
+        using var ready = File.OpenHandle(map, FileMode.OpenOrCreate, FileAccess.ReadWrite);
+        var marks = new byte[count];
+        if (new FileInfo(part) is { Exists: true } known && known.Length == file.Size)
+            RandomAccess.Read(ready, marks, 0);
+        using var output = File.OpenHandle(part, FileMode.OpenOrCreate, FileAccess.Write, options: FileOptions.Asynchronous);
+        RandomAccess.SetLength(output, file.Size);
+        RandomAccess.Write(ready, marks, 0);
+        var done = Enumerable.Range(0, count).Where(piece => marks[piece] == 1).Sum(piece => Length(file, piece));
+        report(done);
+        await Parallel.ForEachAsync(Enumerable.Range(0, count).Where(piece => marks[piece] == 0),
+            new ParallelOptions { MaxDegreeOfParallelism = Streams }, async (piece, stop) =>
+            {
+                for (var attempt = 1; ; attempt++)
+                {
+                    var source = Volatile.Read(ref _source);
+                    long got = 0;
+                    try
+                    {
+                        await LoadAsync(source % 2 == 0 ? Mirror + Path.GetFileName(file.Path) : file.Address, file, piece, output, size =>
+                        {
+                            got += size;
+                            report(Interlocked.Add(ref done, size));
+                        }, stop);
+                        RandomAccess.Write(ready, [1], piece);
+                        return;
+                    }
+                    catch (Exception error) when (attempt < Attempts && !stop.IsCancellationRequested
+                        && error is (HttpRequestException or IOException or OperationCanceledException))
+                    {
+                        Interlocked.Add(ref done, -got);
+                        Interlocked.CompareExchange(ref _source, source + 1, source);
+                        await Task.Delay(TimeSpan.FromSeconds(Math.Min(attempt - 1, 5)), stop);
+                    }
+                }
+            });
+    }
+
+    static long Length(ModelFile file, int piece) => Math.Min(Piece, file.Size - (long)piece * Piece);
+
+    static async Task LoadAsync(string address, ModelFile file, int piece, SafeFileHandle output, Action<int> report, CancellationToken stop)
+    {
+        var position = (long)piece * Piece;
+        var end = position + Length(file, piece);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(Patience * 2);
+        using var request = new HttpRequestMessage(HttpMethod.Get, address);
+        request.Headers.Range = new RangeHeaderValue(position, end - 1);
+        using var reply = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
         reply.EnsureSuccessStatusCode();
-        if (output.Position > 0 && reply.StatusCode != HttpStatusCode.PartialContent)
-            output.SetLength(0);
-        await using var input = await reply.Content.ReadAsStreamAsync();
-        var buffer = new byte[256 * 1024];
-        while (true)
+        if (reply.StatusCode != HttpStatusCode.PartialContent && Length(file, piece) != file.Size)
+            throw new IOException("Сервер не отдаёт файл частями");
+        await using var input = await reply.Content.ReadAsStreamAsync(limit.Token);
+        var buffer = new byte[128 * 1024];
+        while (position < end)
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var count = await input.ReadAsync(buffer, limit.Token);
+            limit.CancelAfter(Patience);
+            var count = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, end - position)), limit.Token);
             if (count == 0)
-                break;
-            await output.WriteAsync(buffer.AsMemory(0, count));
-            report(output.Position);
+                throw new IOException("Связь оборвалась");
+            await RandomAccess.WriteAsync(output, buffer.AsMemory(0, count), position, limit.Token);
+            position += count;
+            report(count);
         }
-        if (output.Position < file.Size)
-            throw new IOException("Связь оборвалась");
     }
 }

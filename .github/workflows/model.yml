@@ -1,0 +1,39 @@
+name: Модель
+
+on:
+  push:
+    branches: [unix]
+    paths: [.github/workflows/model.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Копия модели
+        run: |
+          store=app/Speech/ModelStore.cs
+          live=$(sed -n 's/.*const string Live = "\(.*\)";.*/\1/p' $store)
+          final=$(sed -n 's/.*const string Final = "\(.*\)";.*/\1/p' $store)
+          mkdir model && cd model
+          grep -oE '(Live|Final)File\("[^"]+", [0-9]+, "[0-9a-f]{64}"\)' ../$store | tr -d '",()' | while read -r kind size hash; do
+            case $kind in
+              LiveFile*) name=${kind#LiveFile}; from="${live}rnnt-streaming-640ms/" ;;
+              *) name=${kind#FinalFile}; from=$final ;;
+            esac
+            curl -fsSL --retry 3 -o "$name" "$from$name"
+            echo "$hash  $name" | sha256sum -c
+          done
+          [ "$(ls | wc -l)" = 9 ]
+          curl -fsSL -o LICENSE-gigaam.txt https://huggingface.co/ai-sage/GigaAM-v4/resolve/main/LICENSE
+          curl -fsSL -o LICENSE-streaming.txt "${live}LICENSE"
+          curl -fsSL -o LICENSE-streaming-apache.txt "${live}LICENSE-APACHE-2.0"
+          curl -fsSL -o LICENSE-offline.txt "${final}LICENSE.txt"
+          ls -l
+          gh release create model-gigaam-v4 * --latest=false --target "$GITHUB_SHA" --title "Модель GigaAM-v4" --notes "Файлы, которые программа скачивает сама. Руками их качать не надо. Это копия без изменений: [GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), сборки [для живого текста](https://huggingface.co/ai-babai/gigaam-v4-onnx) и [для готового](https://huggingface.co/istupakov/gigaam-v4-onnx). Лицензии лежат рядом."
