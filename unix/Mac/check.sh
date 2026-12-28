@@ -35,6 +35,7 @@ tester="$PWD/dist/check/Voice Input.app"
 cp -R "/Applications/Voice Input.app" "$tester"
 cp dist/check/publish/voice-input "$tester/Contents/MacOS/"
 codesign --force -s - "$tester"
+"$tester/Contents/MacOS/voice-input" --download
 touch "$out/field.txt"
 open -g "/Applications/Voice Input.app"
 sleep 5
@@ -44,8 +45,11 @@ pkill UserNotificationCenter
 pkill universalAccessAuthWarn
 printf 'было до' | pbcopy
 open -g -n -W --stdout "$PWD/$out/type.log" --stderr "$PWD/$out/type.log" "$tester" --args --type "Привет с Мака" &
-sleep 1.5
+for i in $(seq 60); do grep -q запустилась "$out/type.log" 2>/dev/null && break; sleep 0.5; done
+sleep 1
 open -a TextEdit
+sleep 1
+screencapture -x "$out/3-before.png"
 wait $!
 cat "$out/type.log"
 screencapture -x "$out/3-typed.png"
