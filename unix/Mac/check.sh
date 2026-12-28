@@ -33,10 +33,15 @@ touch "$out/field.txt"
 open -g "/Applications/Voice Input.app"
 sleep 5
 open -e "$out/field.txt"
-sleep 4
+sleep 3
+pkill UserNotificationCenter
+pkill universalAccessAuthWarn
 printf 'было до' | pbcopy
-open -g -n -W "/Applications/Voice Input.app" --args --type "Привет с Мака"
-sleep 1
+open -g -n -W --stdout "$PWD/$out/type.log" --stderr "$PWD/$out/type.log" "/Applications/Voice Input.app" --args --type "Привет с Мака" &
+sleep 1.5
+open -a TextEdit
+wait $!
+cat "$out/type.log"
 screencapture -x "$out/3-typed.png"
 for i in $(seq 40); do grep -q Мака "$out/field.txt" && break; sleep 1; done
 echo "в поле: $(cat "$out/field.txt")"

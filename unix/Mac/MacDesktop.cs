@@ -99,6 +99,7 @@ sealed class MacDesktop : IDesktop
         _watch.Tick += (_, _) => Remember();
         _watch.Start();
         Remember();
+        ObjC.Call(ObjC.Call(ObjC.Class("NSApplication"), "sharedApplication"), "deactivate");
         if (AXIsProcessTrusted() == 0)
             Ask();
     }

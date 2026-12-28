@@ -88,9 +88,10 @@ static class Program
     {
         using var desktop = Desktop();
         desktop.Start();
-        await Task.Delay(500);
+        await Task.Delay(3000);
         desktop.Begin();
         var done = await desktop.InsertAsync(text);
+        Console.WriteLine($"вставка: {done}, помеха: {desktop.Trouble()}");
         desktop.End();
         await Task.Delay(1000);
         return done;
