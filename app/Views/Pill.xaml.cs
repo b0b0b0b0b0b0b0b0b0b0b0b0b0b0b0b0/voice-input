@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -20,6 +21,7 @@ public partial class Pill : Window
     bool _applying;
     nint _handle;
     int _centerX, _bottom;
+    readonly Drag _body, _text;
 
     public event Action<int>? Frozen;
     public event Action? DoneClicked;
@@ -35,15 +37,19 @@ public partial class Pill : Window
         Insert.Click += (_, _) => InsertClicked?.Invoke();
         Copy.Click += (_, _) => CopyText();
         Editor.TextChanged += (_, _) => Edited();
-        Editor.PreviewMouseDown += (_, _) => TakeFocus();
+        Editor.PreviewMouseRightButtonDown += (_, _) => TakeFocus();
         DataObject.AddPastingHandler(Editor, (_, paste) => paste.FormatToApply = DataFormats.UnicodeText);
         Deactivated += (_, _) => Native.SetNoActivate(_handle, true);
         SizeChanged += (_, _) => Place();
-        var drag = new Drag(Header, () => _handle);
-        drag.Moved += rect =>
+        _body = new Drag(Body, () => _handle);
+        _body.Moved += Stay;
+        _text = new Drag(Editor, () => _handle, press => !IsActive && !OnScrollBar(press.OriginalSource));
+        _text.Moved += Stay;
+        _text.Clicked += () =>
         {
-            _centerX = (rect.Left + rect.Right) / 2;
-            _bottom = rect.Bottom;
+            TakeFocus();
+            if (Editor.GetPositionFromPoint(Mouse.GetPosition(Editor), true) is { } spot)
+                Editor.CaretPosition = spot;
         };
         SourceInitialized += (_, _) =>
         {
@@ -64,6 +70,16 @@ public partial class Pill : Window
             return 0;
         handled = true;
         return Native.MaNoActivate;
+    }
+
+    void Stay(Native.Rect rect) => (_centerX, _bottom) = ((rect.Left + rect.Right) / 2, rect.Bottom);
+
+    static bool OnScrollBar(object source)
+    {
+        for (var part = source as DependencyObject; part is Visual; part = VisualTreeHelper.GetParent(part))
+            if (part is ScrollBar)
+                return true;
+        return false;
     }
 
     void TakeFocus()
@@ -98,7 +114,7 @@ public partial class Pill : Window
 
     void Place()
     {
-        if (_handle == 0 || !Native.GetWindowRect(_handle, out var rect))
+        if (_handle == 0 || _body.Moving || _text.Moving || !Native.GetWindowRect(_handle, out var rect))
             return;
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
         var height = (int)Math.Ceiling(ActualHeight * scale);

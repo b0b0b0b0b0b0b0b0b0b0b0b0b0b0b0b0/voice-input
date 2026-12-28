@@ -66,7 +66,9 @@ sealed class FloatingButton : Overlay
 {
     const int Reach = 32;
 
-    readonly Bitmap _idle = Look.Picture("idle.png"), _busy = Look.Picture("listening.png");
+    readonly IImage[] _faces = Cut(Look.Picture("alive.png"));
+    readonly Mimic _mimic = new();
+    readonly DispatcherTimer _blink = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly Image _face = new() { Width = 32, Height = 32 };
     readonly Ellipse _circle = new() { Fill = Look.Dark, Stroke = Look.Edge, StrokeThickness = 1, Margin = new Thickness(2) };
     readonly Avalonia.Controls.Shapes.Path _microphone = new()
@@ -85,7 +87,13 @@ sealed class FloatingButton : Overlay
     public FloatingButton(IDesktop desktop) : base(desktop, "Кнопка голосового ввода")
     {
         Width = Height = _size;
-        _face.Source = _idle;
+        Draw();
+        _blink.Tick += (_, _) =>
+        {
+            _blink.Interval = _mimic.Blink();
+            Draw();
+        };
+        _blink.Start();
         RenderOptions.SetBitmapInterpolationMode(_face, BitmapInterpolationMode.HighQuality);
         var area = new Panel { Width = 48, Height = 48, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Children = { _circle, _face, _microphone } };
         Content = new Viewbox { Child = area };
@@ -123,12 +131,27 @@ sealed class FloatingButton : Overlay
         };
     }
 
+    static IImage[] Cut(Bitmap strip)
+    {
+        var side = strip.PixelSize.Height;
+        return [.. Enumerable.Range(0, Mimic.Frames).Select(i => new CroppedBitmap(strip, new PixelRect(i * side, 0, side, side)))];
+    }
+
+    void Draw() => _face.Source = _faces[_mimic.Frame];
+
+    public void SetLevel(float level)
+    {
+        _mimic.Hear(level);
+        Draw();
+    }
+
     public PixelRect Bounds2 => new(Position, PixelSize.FromSize(new Size(_size, _size), RenderScaling));
 
     public void Dress(ButtonLook look, int size)
     {
         _face.IsVisible = look == ButtonLook.Dragon;
         _microphone.IsVisible = look == ButtonLook.Microphone;
+        _blink.IsEnabled = _face.IsVisible;
         if (_size == size)
             return;
         var before = Bounds2;
@@ -165,29 +188,26 @@ sealed class FloatingButton : Overlay
     public void SetListening(bool on)
     {
         _circle.Fill = on ? Look.Red : Look.Dark;
-        _face.Source = on ? _busy : _idle;
+        _mimic.Listen(on);
+        Draw();
     }
 }
 
 sealed class Wave : Control
 {
     readonly List<double> _bars = [];
-    double _floor = -50, _smooth;
+    readonly Loudness _loudness = new();
 
     public void Reset()
     {
         _bars.Clear();
-        _smooth = 0;
+        _loudness.Reset();
         InvalidateVisual();
     }
 
     public void Push(float level)
     {
-        var loudness = 20 * Math.Log10(Math.Max(level, 1e-5));
-        _floor = loudness < _floor ? Math.Max(-75, _floor + (loudness - _floor) * 0.3) : Math.Min(-30, _floor + 0.03);
-        var height = Math.Clamp((loudness - _floor - 8) / 26, 0, 1);
-        _smooth = height > _smooth ? height : _smooth * 0.45 + height * 0.55;
-        _bars.Add(_smooth);
+        _bars.Add(_loudness.Push(level));
         if (_bars.Count > 400)
             _bars.RemoveRange(0, 100);
         InvalidateVisual();
@@ -214,6 +234,8 @@ sealed class Pill : Overlay
     readonly Ellipse _dot = new() { Fill = Look.Red, Width = 10, Height = 10, Margin = new Thickness(0, 0, 12, 0) };
     readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal };
     PixelRect _button;
+    PixelPoint? _from, _stay;
+    PixelPoint _start;
 
     public Wave Wave { get; } = new() { Height = 30 };
 
@@ -226,10 +248,44 @@ sealed class Pill : Overlay
         Grid.SetColumn(Wave, 1);
         Grid.SetColumn(_buttons, 2);
         row.Children.AddRange([_dot, Wave, _buttons]);
-        Content = new Border
+        var body = new Border
         {
             Background = Look.Dark, BorderBrush = Look.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(16, 12), Child = new StackPanel { Children = { _status, _text, row } },
+            Padding = new Thickness(16, 12), Cursor = new Cursor(StandardCursorType.SizeAll),
+            Child = new StackPanel
+            {
+                Children =
+                {
+                    new Border { Width = 44, Height = 4, CornerRadius = new CornerRadius(2), Background = Look.Edge, Margin = new Thickness(0, -3, 0, 9) },
+                    _status, _text, row,
+                },
+            },
+        };
+        Content = body;
+        body.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed || _buttons.IsPointerOver)
+                return;
+            (_from, _start) = (this.PointToScreen(e.GetPosition(this)), Position);
+            e.Pointer.Capture(body);
+        };
+        body.PointerMoved += (_, e) =>
+        {
+            if (_from is not { } from)
+                return;
+            var now = this.PointToScreen(e.GetPosition(this));
+            Position = new PixelPoint(_start.X + now.X - from.X, _start.Y + now.Y - from.Y);
+        };
+        body.PointerReleased += (_, e) =>
+        {
+            if (_from is null)
+                return;
+            _from = null;
+            e.Pointer.Capture(null);
+            if (Position == _start)
+                return;
+            var size = PixelSize.FromSize(new Size(Width, Bounds.Height), RenderScaling);
+            _stay = new PixelPoint(Position.X + size.Width / 2, Position.Y + size.Height);
         };
         SizeChanged += (_, _) => Place();
     }
@@ -251,6 +307,8 @@ sealed class Pill : Overlay
     public void ShowBy(PixelRect button)
     {
         _button = button;
+        if (!IsVisible)
+            _stay = null;
         Place();
         if (!IsVisible)
             Show();
@@ -259,8 +317,15 @@ sealed class Pill : Overlay
 
     void Place()
     {
-        var work = Area(_button.Center);
+        if (_from is not null)
+            return;
         var size = PixelSize.FromSize(new Size(Width, Bounds.Height), RenderScaling);
+        if (_stay is { } stay)
+        {
+            Position = new PixelPoint(stay.X - size.Width / 2, Math.Max(Area(new PixelPoint(stay.X, stay.Y - 1)).Y, stay.Y - size.Height));
+            return;
+        }
+        var work = Area(_button.Center);
         var x = work.X + (work.Width - size.Width) / 2;
         var bottom = work.Bottom - 24;
         if (_button.Right > x && _button.X < x + size.Width && _button.Bottom > bottom - 300)

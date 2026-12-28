@@ -26,6 +26,64 @@ static class Live
         File.WriteAllText("update.txt", file);
         foreach (var shared in new[] { false, true })
             Chats(shared, check).GetAwaiter().GetResult();
+        Pulling(check).GetAwaiter().GetResult();
+    }
+
+    static async Task Pulling(Action<string, object, object> check)
+    {
+        var ready = new TaskCompletionSource();
+        Views.Pill pill = null!;
+        var thread = new Thread(() =>
+        {
+            pill = new Views.Pill();
+            pill.Apply(new Update(0, "Первая строка текста, за которую тянут мышкой", ""));
+            pill.SetMode(Views.PillMode.Listening, "");
+            pill.ShowNear(0, default);
+            pill.Dispatcher.BeginInvoke(ready.SetResult, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            System.Windows.Threading.Dispatcher.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await ready.Task;
+        await Task.Delay(500);
+        foreach (var (place, down) in new[] { ("полоска сверху", 0.12), ("текст", 0.4) })
+        {
+            var before = Rect();
+            await PullAsync(before.Left + before.Width / 3, before.Top + (int)(before.Height * down), -90, -120);
+            var after = Rect();
+            check($"плашка едет, {place}", (-90, -120), (after.Left - before.Left, after.Top - before.Top));
+            check($"фокус не забрала, {place}", false, pill.Dispatcher.Invoke(() => pill.IsActive));
+        }
+        var stood = Rect();
+        await PullAsync(stood.Left + stood.Width / 3, stood.Top + (int)(stood.Height * 0.4), 0, 0);
+        await Task.Delay(300);
+        check("щелчок по тексту включает правку", true, pill.Dispatcher.Invoke(() => pill.IsActive));
+        await PullAsync(stood.Left + stood.Width / 3, stood.Top + (int)(stood.Height * 0.4), 90, 0);
+        check("при правке мышь выделяет, а не тащит", (stood.Left, stood.Top), (Rect().Left, Rect().Top));
+        pill.Dispatcher.Invoke(pill.Close);
+        pill.Dispatcher.InvokeShutdown();
+        thread.Join();
+
+        Native.Rect Rect()
+        {
+            Native.GetWindowRect(pill.Dispatcher.Invoke(() => pill.Handle), out var rect);
+            return rect;
+        }
+    }
+
+    static async Task PullAsync(int x, int y, int right, int down)
+    {
+        SetCursorPos(x, y);
+        await Task.Delay(100);
+        mouse_event(2, 0, 0, 0, 0);
+        for (var i = 1; i <= 10; i++)
+        {
+            await Task.Delay(30);
+            SetCursorPos(x + right * i / 10, y + down * i / 10);
+        }
+        await Task.Delay(60);
+        mouse_event(4, 0, 0, 0, 0);
+        await Task.Delay(200);
     }
 
     static async Task Chats(bool shared, Action<string, object, object> check)

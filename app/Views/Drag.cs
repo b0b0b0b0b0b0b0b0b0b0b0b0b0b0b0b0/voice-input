@@ -12,20 +12,32 @@ sealed class Drag
     Native.Rect _window;
     bool _moving;
 
+    public bool Moving => _moving;
+
     public event Action<Native.Rect>? Moved;
     public event Action? Clicked;
 
-    public Drag(UIElement area, Func<nint> handle)
+    public Drag(UIElement area, Func<nint> handle, Func<MouseButtonEventArgs, bool>? first = null)
     {
-        area.MouseLeftButtonDown += (_, e) =>
+        if (first is null)
+            area.MouseLeftButtonDown += Take;
+        else
+            area.PreviewMouseLeftButtonDown += (sender, e) =>
+            {
+                if (first(e))
+                    Take(sender, e);
+            };
+
+        void Take(object sender, MouseButtonEventArgs e)
         {
             Native.GetCursorPos(out _mouse);
             Native.GetWindowRect(handle(), out _window);
             _moving = false;
             area.CaptureMouse();
             e.Handled = true;
-        };
-        area.MouseMove += (_, _) =>
+        }
+
+        area.PreviewMouseMove += (_, _) =>
         {
             if (!area.IsMouseCaptured)
                 return;
@@ -36,7 +48,7 @@ sealed class Drag
             _moving = true;
             Native.Move(handle(), _window.Left + x, _window.Top + y);
         };
-        area.MouseLeftButtonUp += (_, _) =>
+        area.PreviewMouseLeftButtonUp += (_, _) =>
         {
             if (!area.IsMouseCaptured)
                 return;
@@ -46,6 +58,7 @@ sealed class Drag
                 Clicked?.Invoke();
                 return;
             }
+            _moving = false;
             Native.GetWindowRect(handle(), out var rect);
             Moved?.Invoke(rect);
         };

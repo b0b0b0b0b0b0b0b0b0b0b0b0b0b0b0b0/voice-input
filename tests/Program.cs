@@ -79,6 +79,21 @@ static class Program
             ("Так там всё все знают", "Так там всё все знают"), ("Скачай скачай. Скачай ещё", "Скачай. Скачай ещё"), ("", ""), (". Да", ". Да"), ("полноценные тренажёрные тренажёрные залы", "полноценные тренажёрные залы"), ("далеко далеко", "далеко далеко"),
         })
             Check($"повтор: {said}", clean, Stammer.Clean(said));
+        var mimic = new Mimic();
+        Check("дракончик спит с открытым глазом", 8, mimic.Frame);
+        mimic.Blink();
+        Check("моргнул", 9, mimic.Frame);
+        mimic.Blink();
+        mimic.Listen(true);
+        Check("молчит с закрытым ртом", 0, mimic.Frame);
+        for (var i = 0; i < 20; i++)
+            mimic.Hear(0.0005f);
+        Check("шум рот не открывает", 0, mimic.Frame);
+        mimic.Hear(0.05f);
+        Check("на голос открыл рот", 3, mimic.Frame);
+        for (var i = 0; i < 10; i++)
+            mimic.Hear(0.0005f);
+        Check("договорил и закрыл", 0, mimic.Frame);
         Check("точка липнет", "привет. Пока", Transcriber.Join("привет", ". Пока"));
         Check("дефис липнет", "чуть-чуть", Transcriber.Join("чуть", "-чуть"));
         Check("начало поля без точки", "Пока", Transcriber.Lead(". Пока", true));
@@ -372,6 +387,8 @@ static class Program
         button.SetListening(true);
         button.SetLevel(0.08f);
         Shoot(button, 44, Path.Combine(folder, "button-on.png"));
+        button.SetListening(true);
+        Shoot(button, 44, Path.Combine(folder, "button-calm.png"));
         var pulse = new Pulse();
         pulse.SetTime(1);
         Shoot(pulse, 420, Path.Combine(folder, "pulse.png"));

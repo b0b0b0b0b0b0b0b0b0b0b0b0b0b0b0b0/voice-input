@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using VoiceInput.Desktop;
 
 namespace VoiceInput.Views;
@@ -13,7 +14,10 @@ public partial class FloatingButton : Window
     static readonly Brush Idle = new SolidColorBrush(Color.FromArgb(0xF5, 0x1A, 0x1A, 0x1A));
     static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xD6, 0x3A, 0x2C));
 
-    static readonly ImageSource Quiet = Picture("idle.png"), Talking = Picture("listening.png");
+    static readonly ImageSource[] Faces = Cut(Picture("alive.png"));
+
+    readonly Mimic _mimic = new();
+    readonly DispatcherTimer _blink = new() { Interval = TimeSpan.FromSeconds(3) };
 
     nint _handle;
 
@@ -23,7 +27,13 @@ public partial class FloatingButton : Window
     public FloatingButton()
     {
         InitializeComponent();
-        Dragon.Source = Quiet;
+        Look();
+        _blink.Tick += (_, _) =>
+        {
+            _blink.Interval = _mimic.Blink();
+            Look();
+        };
+        IsVisibleChanged += (_, _) => _blink.IsEnabled = IsVisible && Dragon.Visibility == Visibility.Visible;
         var drag = new Drag(Area, () => _handle);
         drag.Clicked += () => Pressed?.Invoke();
         drag.Moved += rect =>
@@ -46,6 +56,14 @@ public partial class FloatingButton : Window
         };
     }
 
+    static ImageSource[] Cut(BitmapSource strip)
+    {
+        var side = strip.PixelHeight;
+        return [.. Enumerable.Range(0, Mimic.Frames).Select(i => new CroppedBitmap(strip, new Int32Rect(i * side, 0, side, side)))];
+    }
+
+    void Look() => Dragon.Source = Faces[_mimic.Frame];
+
     static BitmapFrame Picture(string name)
     {
         using var stream = typeof(FloatingButton).Assembly.GetManifestResourceStream(name)!;
@@ -56,6 +74,7 @@ public partial class FloatingButton : Window
     {
         Dragon.Visibility = look == ButtonLook.Dragon ? Visibility.Visible : Visibility.Collapsed;
         Microphone.Visibility = look == ButtonLook.Microphone ? Visibility.Visible : Visibility.Collapsed;
+        _blink.IsEnabled = IsVisible && look == ButtonLook.Dragon;
         if (Width == size)
             return;
         Native.GetWindowRect(_handle, out var before);
@@ -168,9 +187,15 @@ public partial class FloatingButton : Window
     public void SetListening(bool on)
     {
         Face.Fill = on ? Red : Idle;
-        Dragon.Source = on ? Talking : Quiet;
+        _mimic.Listen(on);
+        Look();
         Ring.StrokeThickness = 0;
     }
 
-    public void SetLevel(float level) => Ring.StrokeThickness = Math.Min(6, Math.Sqrt(level) * 14);
+    public void SetLevel(float level)
+    {
+        Ring.StrokeThickness = Math.Min(6, Math.Sqrt(level) * 14);
+        _mimic.Hear(level);
+        Look();
+    }
 }

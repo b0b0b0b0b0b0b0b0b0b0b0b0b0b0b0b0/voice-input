@@ -367,7 +367,10 @@ sealed class Controller : IDisposable
             return;
         var level = _dictation.TakeLevel();
         if (level >= 0)
+        {
             _pill.Wave.Push(level);
+            _button.SetLevel(level);
+        }
         if (_dictation.Deaf != _deaf)
         {
             _deaf = !_deaf;

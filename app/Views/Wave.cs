@@ -7,13 +7,11 @@ public sealed class Wave : FrameworkElement
 {
     const double Step = 7;
     const double Thickness = 2;
-    const double Range = 26;
 
     static readonly Pen Bar = MakePen();
 
     readonly List<double> _bars = [];
-    double _floor = -50;
-    double _smooth;
+    readonly Loudness _loudness = new();
 
     static Pen MakePen()
     {
@@ -29,17 +27,13 @@ public sealed class Wave : FrameworkElement
     public void Reset()
     {
         _bars.Clear();
-        _smooth = 0;
+        _loudness.Reset();
         InvalidateVisual();
     }
 
     public void Push(float level)
     {
-        var loudness = 20 * Math.Log10(Math.Max(level, 1e-5));
-        _floor = loudness < _floor ? Math.Max(-75, _floor + (loudness - _floor) * 0.3) : Math.Min(-30, _floor + 0.03);
-        var height = Math.Clamp((loudness - _floor - 8) / Range, 0, 1);
-        _smooth = height > _smooth ? height : _smooth * 0.45 + height * 0.55;
-        _bars.Add(_smooth);
+        _bars.Add(_loudness.Push(level));
         if (_bars.Count > 400)
             _bars.RemoveRange(0, 100);
         InvalidateVisual();
