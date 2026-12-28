@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using VoiceInput.Desktop;
 using VoiceInput.Desktop.Linux;
 using VoiceInput.Desktop.Mac;
@@ -23,7 +24,7 @@ static class Program
             return ModelStore.Ready(Paths.Models) ? 0 : 1;
         }
         if (args is ["--type", var text])
-            return TypeAsync(text).GetAwaiter().GetResult() ? 0 : 1;
+            return Type(text) ? 0 : 1;
         if (args is ["--recognize", var file])
         {
             Recognize(file);
@@ -33,13 +34,36 @@ static class Program
         if (single is null)
             return Channel.Send(args.Contains("--toggle") ? "toggle" : "show") ? 0 : 1;
         AppDomain.CurrentDomain.UnhandledException += (_, error) => Log.Write((Exception)error.ExceptionObject);
-        AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-            .With(new X11PlatformOptions { WmClass = "voice-input", EnableSessionManagement = false })
-            .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
+        Build<App>()
             .AfterSetup(_ => App.Channel = single)
             .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
         return 0;
+    }
+
+    static AppBuilder Build<T>() where T : Application, new() => AppBuilder.Configure<T>()
+        .UsePlatformDetect()
+        .With(new X11PlatformOptions { WmClass = "voice-input", EnableSessionManagement = false })
+        .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true });
+
+    static bool Type(string text)
+    {
+        Build<Application>().SetupWithoutStarting();
+        using var stop = new CancellationTokenSource();
+        var done = false;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                done = await TypeAsync(text);
+            }
+            catch (Exception error)
+            {
+                Log.Write(error);
+            }
+            stop.Cancel();
+        });
+        Dispatcher.UIThread.MainLoop(stop.Token);
+        return done;
     }
 
     static void Recognize(string file)

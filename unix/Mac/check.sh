@@ -37,10 +37,11 @@ sleep 4
 printf 'было до' | pbcopy
 open -g -n -W "/Applications/Voice Input.app" --args --type "Привет с Мака"
 sleep 1
-osascript -e 'tell application "TextEdit" to get text of front document' | tee "$out/typed.txt"
-check "вставка в чужую программу" "grep -q 'Привет с Мака' $out/typed.txt"
-check "буфер вернулся" "[ \"\$(pbpaste)\" = 'было до' ]"
 screencapture -x "$out/3-typed.png"
+for i in $(seq 40); do grep -q Мака "$out/field.txt" && break; sleep 1; done
+echo "в поле: $(cat "$out/field.txt")"
+check "вставка в чужую программу" "grep -q 'Привет с Мака' $out/field.txt"
+check "буфер вернулся" "[ \"\$(pbpaste)\" = 'было до' ]"
 "$program" --toggle
 sleep 3
 screencapture -x "$out/4-toggle.png"
