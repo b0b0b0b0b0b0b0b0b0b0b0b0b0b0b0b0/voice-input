@@ -30,7 +30,7 @@ sealed class Target(nint window, params string[] toEnd)
     System.Windows.Rect _place;
     Place _source;
     string _process = "";
-    bool _web, _jumped, _away, _lost;
+    bool _web, _jumped, _away, _lost, _told;
     Click? _chosen;
 
     public nint Window => window;
@@ -124,7 +124,10 @@ sealed class Target(nint window, params string[] toEnd)
     bool Changed(Focus? focus)
     {
         Watch();
-        _lost = _source.Moved(Now(focus), _chat, _process, _jumped, _away);
+        var now = Now(focus);
+        var differs = _source.Differs(now, _chat);
+        _lost = _source.Moved(now, _chat, _process, _jumped, _away) && (differs || !_told || focus is null);
+        _told |= _lost && differs;
         if (_lost)
             return true;
         (_jumped, _away, _chosen) = (false, false, null);

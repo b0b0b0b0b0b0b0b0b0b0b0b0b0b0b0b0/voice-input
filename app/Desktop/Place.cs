@@ -16,6 +16,11 @@ readonly partial record struct Place(string Id, string Name, string Title)
         Words().Matches(Plain(title)).Any(word => !process.Contains(word.Value, StringComparison.OrdinalIgnoreCase)
             && !word.Value.Equals("desktop", StringComparison.OrdinalIgnoreCase));
 
+    public bool Differs(Place now, bool chat) =>
+        (Name.Length > 0 && now.Name.Length > 0 && Name != now.Name)
+        || (chat && Plain(Title) != Plain(now.Title))
+        || (Id.Length > 0 && now.Id.Length > 0 && Id != now.Id);
+
     public bool Moved(Place now, bool chat, string process, bool jumped, bool away)
     {
         if (Name.Length > 0 && now.Name.Length > 0 && Name != now.Name)

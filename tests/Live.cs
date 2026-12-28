@@ -86,6 +86,7 @@ static class Live
             await WatchAsync(target);
             check($"{kind}: вернулся и дописал", InsertResult.Done, (await target.InsertAsync(" три", false)).Result);
             check($"{kind}: всё в своём чате", "раз два три", Text(first));
+            check($"{kind}: второй чат так и пуст", "", Text(second));
         }
         form.Invoke(form.Close);
         thread.Join();
