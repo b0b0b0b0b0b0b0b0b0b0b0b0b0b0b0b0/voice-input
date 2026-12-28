@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VoiceInput.Desktop;
 
 namespace VoiceInput.Views;
@@ -12,6 +13,8 @@ public partial class FloatingButton : Window
     static readonly Brush Idle = new SolidColorBrush(Color.FromArgb(0xF5, 0x1A, 0x1A, 0x1A));
     static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xD6, 0x3A, 0x2C));
 
+    static readonly ImageSource Quiet = Picture("idle.png"), Talking = Picture("listening.png");
+
     nint _handle;
 
     public event Action? Pressed;
@@ -20,6 +23,7 @@ public partial class FloatingButton : Window
     public FloatingButton()
     {
         InitializeComponent();
+        Dragon.Source = Quiet;
         var drag = new Drag(Area, () => _handle);
         drag.Clicked += () => Pressed?.Invoke();
         drag.Moved += rect =>
@@ -40,6 +44,42 @@ public partial class FloatingButton : Window
                 return Native.MaNoActivate;
             });
         };
+    }
+
+    static BitmapFrame Picture(string name)
+    {
+        using var stream = typeof(FloatingButton).Assembly.GetManifestResourceStream(name)!;
+        return BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+    }
+
+    internal void Dress(ButtonLook look, int size)
+    {
+        Dragon.Visibility = look == ButtonLook.Dragon ? Visibility.Visible : Visibility.Collapsed;
+        Microphone.Visibility = look == ButtonLook.Microphone ? Visibility.Visible : Visibility.Collapsed;
+        if (Width == size)
+            return;
+        Native.GetWindowRect(_handle, out var before);
+        Width = Height = size;
+        if (!IsVisible)
+            return;
+        Native.GetWindowRect(_handle, out var now);
+        var spot = Grow(before, now.Width, now.Height,
+            Native.MonitorAt((before.Left + before.Right) / 2, (before.Top + before.Bottom) / 2).Work);
+        Stick(spot.X, spot.Y);
+        Native.GetWindowRect(_handle, out now);
+        Dropped?.Invoke(now.Left, now.Top);
+    }
+
+    internal static Native.Point Grow(Native.Rect before, int width, int height, Native.Rect work)
+    {
+        return new Native.Point
+        {
+            X = Keep(before.Left, before.Right, width, work.Left, work.Right),
+            Y = Keep(before.Top, before.Bottom, height, work.Top, work.Bottom),
+        };
+
+        static int Keep(int start, int end, int size, int first, int last) =>
+            start == first ? first : end == last ? last - size : (start + end - size) / 2;
     }
 
     public void Place(int? x, int? y)
@@ -95,9 +135,9 @@ public partial class FloatingButton : Window
         var (screen, work) = (info.Monitor, info.Work);
         var (x, y) = (left + width / 2, top + height / 2);
         if (y >= work.Bottom && work.Bottom < screen.Bottom)
-            return (Math.Clamp(left, screen.Left, screen.Right - width), (work.Bottom + screen.Bottom - height) / 2, true);
+            return (Math.Clamp(left, screen.Left, screen.Right - width), Math.Min((work.Bottom + screen.Bottom - height) / 2, screen.Bottom - height), true);
         if (y < work.Top && work.Top > screen.Top)
-            return (Math.Clamp(left, screen.Left, screen.Right - width), (work.Top + screen.Top - height) / 2, true);
+            return (Math.Clamp(left, screen.Left, screen.Right - width), Math.Max((work.Top + screen.Top - height) / 2, screen.Top), true);
         if (left - work.Left < Reach)
             left = work.Left;
         else if (work.Right - left - width < Reach)
@@ -128,6 +168,7 @@ public partial class FloatingButton : Window
     public void SetListening(bool on)
     {
         Face.Fill = on ? Red : Idle;
+        Dragon.Source = on ? Talking : Quiet;
         Ring.StrokeThickness = 0;
     }
 

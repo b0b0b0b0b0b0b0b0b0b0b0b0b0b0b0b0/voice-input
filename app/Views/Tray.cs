@@ -20,23 +20,12 @@ sealed class Tray : IDisposable
         menu.Items.Add("Вернуть последний текст", null, (_, _) => restore());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Switch("Показывать кнопку", settings.ShowButton, on => settings.ShowButton = on));
-        var side = new ToolStripMenuItem("Боковая кнопка мыши");
-        foreach (var (name, value) in new[]
-        {
+        menu.Items.Add(Choice("Размер кнопки", Settings.Sizes, () => settings.ButtonSize, size => settings.ButtonSize = size));
+        menu.Items.Add(Choice("Вид кнопки", Settings.Looks, () => settings.ButtonLook, look => settings.ButtonLook = look));
+        menu.Items.Add(Choice("Боковая кнопка мыши",
+        [
             ("Не использовать", SideButton.Off), ("Ближняя, «Назад»", SideButton.Near), ("Дальняя, «Вперёд»", SideButton.Far),
-        })
-        {
-            var item = new ToolStripMenuItem(name) { Checked = settings.SideButton == value };
-            item.Click += (_, _) =>
-            {
-                foreach (ToolStripMenuItem other in side.DropDownItems)
-                    other.Checked = other == item;
-                settings.SideButton = value;
-                changed();
-            };
-            side.DropDownItems.Add(item);
-        }
-        menu.Items.Add(side);
+        ], () => settings.SideButton, button => settings.SideButton = button));
         menu.Items.Add(Switch("Писать сразу в поле, пока говорю", settings.WriteAtOnce, on => settings.WriteAtOnce = on));
         menu.Items.Add(Switch("Голосом «отправить» нажимать Enter", settings.SendCommand, on => settings.SendCommand = on));
         menu.Items.Add(Switch("Запускать вместе с Windows", settings.Autostart, on => settings.Autostart = on));
@@ -58,6 +47,24 @@ sealed class Tray : IDisposable
             if (e.Button == MouseButtons.Left)
                 reveal(true);
         };
+
+        ToolStripMenuItem Choice<T>(string name, (string Name, T Value)[] options, Func<T> get, Action<T> set)
+        {
+            var group = new ToolStripMenuItem(name);
+            foreach (var (title, value) in options)
+            {
+                var item = new ToolStripMenuItem(title) { Checked = Equals(get(), value) };
+                item.Click += (_, _) =>
+                {
+                    foreach (ToolStripMenuItem other in group.DropDownItems)
+                        other.Checked = other == item;
+                    set(value);
+                    changed();
+                };
+                group.DropDownItems.Add(item);
+            }
+            return group;
+        }
 
         ToolStripMenuItem Switch(string name, bool on, Action<bool> set)
         {

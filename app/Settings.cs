@@ -6,8 +6,13 @@ namespace VoiceInput;
 
 enum SideButton { Off, Near, Far }
 
+enum ButtonLook { Dragon, Microphone }
+
 sealed class Settings
 {
+    public static readonly (string Name, ButtonLook Value)[] Looks = [("Дракончик", ButtonLook.Dragon), ("Микрофон", ButtonLook.Microphone)];
+    public static readonly (string Name, int Value)[] Sizes = [("Маленькая", 44), ("Обычная", 56), ("Большая", 72), ("Огромная", 96)];
+
     static readonly JsonSerializerOptions Format = new()
     {
         WriteIndented = true,
@@ -18,6 +23,8 @@ sealed class Settings
     public string Hotkey { get; set; } = "Pause";
     public SideButton SideButton { get; set; } = SideButton.Off;
     public bool ShowButton { get; set; } = true;
+    public ButtonLook ButtonLook { get; set; } = ButtonLook.Dragon;
+    public int ButtonSize { get; set => field = Math.Clamp(value, 32, 200); } = 56;
     public bool WriteAtOnce { get; set; } = true;
     public bool Autostart { get; set; } = !Paths.Portable;
     public bool SendCommand { get; set; }

@@ -76,6 +76,15 @@ static class Program
         Check("к правому краю", (1876, 500, false), FloatingButton.Snap(1860, 500, 44, 44, info));
         Check("к панели сверху", (700, 988, false), FloatingButton.Snap(700, 975, 44, 44, info));
         Check("на панель", (700, 1034, true), FloatingButton.Snap(700, 1030, 44, 44, info));
+        Check("огромная на панели", (700, 984, true), FloatingButton.Snap(700, 1020, 96, 96, info));
+        Check("растёт от края", (1824, 474), FloatingButton.Grow(new Native.Rect { Left = 1876, Top = 500, Right = 1920, Bottom = 544 }, 96, 96, info.Work) is var grown ? (grown.X, grown.Y) : default);
+        var button = new FloatingButton();
+        var handle = new System.Windows.Interop.WindowInteropHelper(button).EnsureHandle();
+        Native.GetWindowRect(handle, out var small);
+        button.Dress(ButtonLook.Dragon, 88);
+        Native.GetWindowRect(handle, out var large);
+        Check("окно кнопки выросло вдвое", (small.Width * 2, small.Height * 2), (large.Width, large.Height));
+        button.Close();
         Check("посреди экрана", (700, 500, false), FloatingButton.Snap(700, 500, 44, 44, info));
     }
 
@@ -239,6 +248,9 @@ static class Program
         Shoot(pill, 640, Path.Combine(folder, "notice.png"));
         var button = new FloatingButton();
         Shoot(button, 44, Path.Combine(folder, "button.png"));
+        button.Dress(ButtonLook.Microphone, 44);
+        Shoot(button, 44, Path.Combine(folder, "button-microphone.png"));
+        button.Dress(ButtonLook.Dragon, 44);
         button.SetListening(true);
         button.SetLevel(0.08f);
         Shoot(button, 44, Path.Combine(folder, "button-on.png"));

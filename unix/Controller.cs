@@ -58,6 +58,7 @@ sealed class Controller : IDisposable
         _desktop.SetAutostart(_settings.Autostart);
         _desktop.Hotkey += Toggle;
         _desktop.Start();
+        _button.Dress(_settings.ButtonLook, _settings.ButtonSize);
         if (_settings.ShowButton)
         {
             _button.Show();
@@ -85,6 +86,8 @@ sealed class Controller : IDisposable
             else
                 _button.Hide();
         });
+        Choice("Размер кнопки", Settings.Sizes, () => _settings.ButtonSize, size => _settings.ButtonSize = size);
+        Choice("Вид кнопки", Settings.Looks, () => _settings.ButtonLook, look => _settings.ButtonLook = look);
         Switch("Запускать вместе с системой", () => _settings.Autostart, on =>
         {
             _settings.Autostart = on;
@@ -108,6 +111,25 @@ sealed class Controller : IDisposable
             var item = new NativeMenuItem(name);
             item.Click += (_, _) => action();
             menu.Add(item);
+        }
+
+        void Choice<T>(string name, (string Name, T Value)[] options, Func<T> get, Action<T> set)
+        {
+            var group = new NativeMenu();
+            foreach (var (title, value) in options)
+            {
+                var item = new NativeMenuItem(title) { ToggleType = NativeMenuItemToggleType.Radio, IsChecked = Equals(get(), value) };
+                item.Click += (_, _) =>
+                {
+                    set(value);
+                    foreach (var other in group.Items.OfType<NativeMenuItem>())
+                        other.IsChecked = other == item;
+                    _button.Dress(_settings.ButtonLook, _settings.ButtonSize);
+                    _settings.Save();
+                };
+                group.Add(item);
+            }
+            menu.Add(new NativeMenuItem(name) { Menu = group });
         }
 
         void Switch(string name, Func<bool> get, Action<bool> set)

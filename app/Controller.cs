@@ -60,6 +60,7 @@ sealed partial class Controller : IDisposable
         _watch.Tick += (_, _) => Watch();
         _meter.Tick += (_, _) => Meter();
         new System.Windows.Interop.WindowInteropHelper(_button).EnsureHandle();
+        _button.Dress(_settings.ButtonLook, _settings.ButtonSize);
         _button.Place(_settings.ButtonX, _settings.ButtonY);
         SettingsChanged();
         Watch();
@@ -79,6 +80,7 @@ sealed partial class Controller : IDisposable
                 ? null
                 : new MouseTrigger(_mouseButton, () => _pill.Dispatcher.BeginInvoke(Toggle));
         }
+        _button.Dress(_settings.ButtonLook, _settings.ButtonSize);
         ApplyAutostart();
         Watch();
     }

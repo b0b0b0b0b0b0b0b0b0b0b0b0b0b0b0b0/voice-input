@@ -64,11 +64,17 @@ abstract class Overlay : Window
 
 sealed class FloatingButton : Overlay
 {
-    const int Side = 48, Reach = 32;
+    const int Reach = 32;
 
     readonly Bitmap _idle = Look.Picture("idle.png"), _busy = Look.Picture("listening.png");
     readonly Image _face = new() { Width = 32, Height = 32 };
     readonly Ellipse _circle = new() { Fill = Look.Dark, Stroke = Look.Edge, StrokeThickness = 1, Margin = new Thickness(2) };
+    readonly Avalonia.Controls.Shapes.Path _microphone = new()
+    {
+        Data = Geometry.Parse("M12,3 A3,3 0 0 1 15,6 L15,11 A3,3 0 0 1 9,11 L9,6 A3,3 0 0 1 12,3 Z M6,11 A6,6 0 0 0 18,11 M12,17 L12,21 M9,21 L15,21"),
+        Stroke = Look.Bright, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, Width = 24, Height = 24,
+    };
+    int _size = 56;
     PixelPoint? _from;
     PixelPoint _start;
     bool _moving;
@@ -78,11 +84,11 @@ sealed class FloatingButton : Overlay
 
     public FloatingButton(IDesktop desktop) : base(desktop, "Кнопка голосового ввода")
     {
-        Width = Height = Side;
+        Width = Height = _size;
         _face.Source = _idle;
-        RenderOptions.SetBitmapInterpolationMode(_face, BitmapInterpolationMode.None);
-        var area = new Panel { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Children = { _circle, _face } };
-        Content = area;
+        RenderOptions.SetBitmapInterpolationMode(_face, BitmapInterpolationMode.HighQuality);
+        var area = new Panel { Width = 48, Height = 48, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Children = { _circle, _face, _microphone } };
+        Content = new Viewbox { Child = area };
         area.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(area).Properties.IsLeftButtonPressed)
@@ -117,7 +123,27 @@ sealed class FloatingButton : Overlay
         };
     }
 
-    public PixelRect Bounds2 => new(Position, PixelSize.FromSize(new Size(Side, Side), RenderScaling));
+    public PixelRect Bounds2 => new(Position, PixelSize.FromSize(new Size(_size, _size), RenderScaling));
+
+    public void Dress(ButtonLook look, int size)
+    {
+        _face.IsVisible = look == ButtonLook.Dragon;
+        _microphone.IsVisible = look == ButtonLook.Microphone;
+        if (_size == size)
+            return;
+        var before = Bounds2;
+        _size = size;
+        Width = Height = size;
+        if (!IsVisible)
+            return;
+        var work = Area(before.Center);
+        var side = Bounds2.Width;
+        Stick(new PixelPoint(Keep(before.X, before.Right, work.X, work.Right), Keep(before.Y, before.Bottom, work.Y, work.Bottom)));
+        Dropped?.Invoke(Position);
+
+        int Keep(int start, int end, int first, int last) =>
+            start == first ? first : end == last ? last - side : (start + end - side) / 2;
+    }
 
     public void Place(int? x, int? y)
     {

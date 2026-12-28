@@ -37,6 +37,8 @@ END
 python3 "$out/field.py" "$out/field.txt" &
 sleep 2
 printf 'было до' | xclip -selection clipboard
+mkdir -p "$data"
+echo '{ "ButtonSize": 96, "ButtonLook": "Microphone" }' > "$data/settings.json"
 VOICE_INPUT_FROM="file://$PWD/dist" bash install.sh >"$out/install.log" 2>&1
 check "установка одной командой" "[ $? = 0 ] && command -v voice-input >/dev/null"
 sleep 6
