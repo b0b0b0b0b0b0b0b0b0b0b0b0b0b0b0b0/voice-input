@@ -24,6 +24,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Проверки
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: dotnet run --project tests -- --live
       - name: Программа
         run: ./pack.ps1
@@ -55,10 +57,19 @@ jobs:
           Assert 'автозапуск' ((Get-ItemProperty $run).VoiceInput -like '*VoiceInput.exe*')
           Assert 'лицензии' (Test-Path "$root/app/licenses.txt")
           Assert 'без ошибок' (-not (Test-Path "$root/errors.log"))
-          $again = Start-Process dist/VoiceInput.exe -PassThru
+          $mine = (Get-ItemProperty $apps).DisplayVersion
+          $latest = Start-Process (Get-Content update.txt) -PassThru
+          Assert 'скачанное из выпуска ставится поверх' $latest.WaitForExit(60000)
+          Start-Sleep 8
+          Assert 'версия в приложениях сменилась' ((Get-ItemProperty $apps).DisplayVersion -eq (Get-Item (Get-Content update.txt)).VersionInfo.ProductVersion.Split('+')[0])
+          New-Item -ItemType Directory "$root/update" | Out-Null
+          Copy-Item dist/VoiceInput.exe "$root/update/VoiceInput.exe"
+          $again = Start-Process "$root/update/VoiceInput.exe" -PassThru
           Assert 'обновление закончилось' $again.WaitForExit(60000)
           Start-Sleep 8
           Assert 'после обновления запущена одна' (@(Get-Process VoiceInput -ErrorAction SilentlyContinue).Count -eq 1)
+          Assert 'вернулась новая' ((Get-ItemProperty $apps).DisplayVersion -eq $mine)
+          Assert 'скачанное убрано' (-not (Test-Path "$root/update"))
           $remove = Start-Process $program '--uninstall --quiet' -PassThru
           Assert 'удаление закончилось' $remove.WaitForExit(60000)
           Start-Sleep 10
@@ -75,7 +86,14 @@ jobs:
           Assert 'portable без ошибок' (-not (Test-Path "$folder/voice-input-data/errors.log"))
           Assert 'portable не ставится' (-not ((Test-Path $root) -or (Test-Path $menu) -or (Test-Path $desktop) -or (Test-Path $apps)))
           Assert 'portable без автозапуска' (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).VoiceInput)
+          Set-Content "$folder/VoiceInput-portable.exe.old" 'старая'
+          $next = Start-Process "$folder/VoiceInput-portable.exe" '--updated' -PassThru
+          Start-Sleep 4
           $portable.Kill()
+          Start-Sleep 8
+          Assert 'portable перезапускается после обновления' (-not $next.HasExited)
+          Assert 'portable убрал старую версию' (-not (Test-Path "$folder/VoiceInput-portable.exe.old"))
+          $next.Kill()
       - uses: actions/upload-artifact@v6
         with:
           name: release-windows
@@ -118,10 +136,21 @@ jobs:
             fi
             exit 0
           fi
-          gh release download --pattern 'voice-input-mac-*' --dir files
+          before=$(gh release view --json tagName --jq .tagName)
+          gh release download "$before" --pattern 'voice-input-mac-*' --dir files
+          label=$(gh release view "$before" --json assets --jq '.assets[] | select(.name == "voice-input-mac-x64.tar.gz") | .label // ""')
+          mac=$(sed -nE 's/.*\(([0-9.]+)\)$/\1/p' <<< "$label")
+          mac=${mac:-${before#v}}
           ls -l files
           [ "$(ls files | wc -l)" = 5 ]
-          gh release create "v$version" files/* --target "$GITHUB_SHA" --title "Голосовой ввод $version" --notes-file release-notes.md
+          list=()
+          for file in files/*; do
+            case "$file" in
+              *-mac-*) list+=("$file#$(basename "$file") ($mac)") ;;
+              *) list+=("$file") ;;
+            esac
+          done
+          gh release create "v$version" "${list[@]}" --target "$GITHUB_SHA" --title "Голосовой ввод $version" --notes-file release-notes.md
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
   mac-release:
     needs: [mac, release]

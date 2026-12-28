@@ -100,6 +100,7 @@ sealed class Controller : IDisposable
             _desktop.Open(Paths.Dictionary);
         });
         menu.Add(new NativeMenuItemSeparator());
+        Add($"Проверить обновления (сейчас {Updates.Current})", () => Run(CheckAsync));
         Add("Выход", exit);
         _tray.Icon = _idle;
         _tray.ToolTipText = "Голосовой ввод";
@@ -208,6 +209,50 @@ sealed class Controller : IDisposable
             Log.Write(error);
             Notice("Модель не скачалась. Проверь интернет и нажми кнопку ещё раз, продолжу с того же места", 10);
         }
+    }
+
+    async Task CheckAsync()
+    {
+        if (_state != State.Idle)
+            return;
+        _state = State.Loading;
+        _notice++;
+        Show("Проверяю обновления", false);
+        try
+        {
+            var release = await Updater.LatestAsync();
+            if (release.Version <= Updates.Current)
+                Notice($"У тебя последняя версия, {Updates.Current}");
+            else
+                Show($"Вышла версия {release.Version}, у тебя {Updates.Current}, {release.Size / 1_000_000} МБ. Поставить? "
+                    + (OperatingSystem.IsMacOS() ? "«Универсальный доступ» потом включи ещё раз" : "Система спросит пароль"), false,
+                    Look.Button("Поставить", Look.Green, () => Run(() => UpdateAsync(release))), Look.Button("Не сейчас", Look.Plain, Close));
+        }
+        catch (Exception error) when (Updates.Broken(error))
+        {
+            Log.Write(error);
+            Notice("Не смог узнать про обновления. Проверь интернет и попробуй ещё раз", 8);
+        }
+    }
+
+    async Task UpdateAsync(Release release)
+    {
+        Show($"Скачиваю версию {release.Version}", false);
+        var done = false;
+        try
+        {
+            done = await Updater.InstallAsync(release, new Progress<double>(share =>
+            {
+                if (_state == State.Loading)
+                    Show(share < 1 ? $"Скачиваю версию {release.Version}, {share:P0}" : "Ставлю и перезапускаюсь", false);
+            }));
+        }
+        catch (Exception error) when (Updates.Broken(error) || error is System.ComponentModel.Win32Exception)
+        {
+            Log.Write(error);
+        }
+        if (!done)
+            Notice("Обновление не поставилось. Поставь его командой со страницы программы, подробности в файле update.log", 12);
     }
 
     SpeechModel Model()

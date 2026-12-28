@@ -73,4 +73,12 @@ screencapture -x "$out/5-end.png"
 check "автозапуск" "plutil -lint '$HOME/Library/LaunchAgents/io.github.b0b0b0.voice-input.plist'"
 check "без ошибок" "[ ! -s '$data/errors.log' ]"
 cat "$data/errors.log" 2>/dev/null
+"$tester/Contents/MacOS/voice-input" --update > "$out/update.txt"
+for i in $(seq 40); do grep -q Готово "$data/update.log" 2>/dev/null && break; sleep 1; done
+sleep 8
+cat "$out/update.txt"
+tail -3 "$data/update.log"
+new=$(sed -n 's/^ставлю //p' "$out/update.txt")
+check "обновилась из меню до $new" "[ -n '$new' ] && [ \"\$(defaults read '/Applications/Voice Input.app/Contents/Info' CFBundleShortVersionString)\" = '$new' ]"
+check "после обновления запустилась сама" "pgrep -f '/Applications/Voice Input.app' >/dev/null"
 exit $bad

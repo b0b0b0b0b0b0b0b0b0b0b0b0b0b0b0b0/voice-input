@@ -46,7 +46,7 @@ sealed partial class Controller : IDisposable
 
     public Controller()
     {
-        _tray = new Tray(_settings, Toggle, Restore, Reveal, SettingsChanged, () => Application.Current.Shutdown());
+        _tray = new Tray(_settings, Toggle, Restore, Reveal, SettingsChanged, () => Run(UpdateAsync), () => Application.Current.Shutdown());
         _hotkey = new Hotkey(_settings.Hotkey, Toggle);
         _button.Pressed += Toggle;
         _button.Dropped += (x, y) =>
@@ -231,6 +231,52 @@ sealed partial class Controller : IDisposable
         {
             Log.Write(error);
             Notice("Модель не скачалась. Проверь интернет и нажми кнопку ещё раз, продолжу с того же места");
+        }
+    }
+
+    async Task UpdateAsync()
+    {
+        if (_state != State.Idle)
+        {
+            _tray.Tell("Сначала закончи диктовку, потом проверю обновления");
+            return;
+        }
+        _state = State.Loading;
+        _notice++;
+        _pill.SetMode(PillMode.Notice, "Проверяю обновления");
+        _pill.ShowNear(Native.GetForegroundWindow(), _button.Bounds);
+        try
+        {
+            var release = await Updates.LatestAsync("VoiceInput.exe");
+            if (release.Version <= Updates.Current)
+            {
+                Notice($"У тебя последняя версия, {Updates.Current}");
+                return;
+            }
+            var answer = MessageBox.Show(
+                $"Вышла версия {release.Version}, у тебя {Updates.Current}. Скачать и поставить?\n\n"
+                + $"{release.Size / 1_000_000} МБ. Настройки, словарь и модель останутся, программа перезапустится сама.",
+                "Голосовой ввод", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes)
+            {
+                Close();
+                return;
+            }
+            var file = Setup.Download;
+            await Updates.DownloadAsync(release, file, new Progress<double>(share =>
+            {
+                if (_state == State.Loading)
+                    _pill.SetMode(PillMode.Notice, $"Скачиваю версию {release.Version}, {share:P0}");
+            }));
+            _pill.SetMode(PillMode.Notice, "Ставлю и перезапускаюсь");
+            Setup.Update(file);
+            if (Paths.Portable)
+                Application.Current.Shutdown();
+        }
+        catch (Exception error) when (Updates.Broken(error) || error is System.ComponentModel.Win32Exception)
+        {
+            Log.Write(error);
+            Notice("Обновление не скачалось или не поставилось. Проверь интернет и попробуй ещё раз");
         }
     }
 

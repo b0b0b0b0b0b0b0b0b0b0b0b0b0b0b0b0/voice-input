@@ -24,6 +24,8 @@ jobs:
       - name: Пакет
         run: bash unix/Linux/pack.sh && ls -l dist/voice-input.deb
       - name: Проверка вживую
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -q >/dev/null
           sudo apt-get install -y -q xvfb openbox pulseaudio rhvoice rhvoice-russian python3-tk imagemagick sox picom x11-xserver-utils xclip dbus-x11 time >/dev/null

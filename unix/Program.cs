@@ -26,6 +26,12 @@ static class Program
 #if CHECKS
         if (args is ["--type", var text])
             return Type(text) ? 0 : 1;
+        if (args is ["--update"])
+        {
+            var release = Updater.LatestAsync(Environment.GetEnvironmentVariable("GH_TOKEN")).GetAwaiter().GetResult();
+            Console.WriteLine($"ставлю {release.Version}");
+            return Updater.InstallAsync(release, new Progress<double>()).GetAwaiter().GetResult() ? 0 : 1;
+        }
 #endif
         if (args is ["--recognize", var file])
         {

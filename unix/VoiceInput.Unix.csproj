@@ -13,8 +13,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../app/Speech/*.cs" LinkBase="Speech" />
-    <Compile Include="../app/Dictation.cs;../app/Paths.cs;../app/Settings.cs" LinkBase="Shared" />
+    <Compile Include="../app/Dictation.cs;../app/Updates.cs;../app/Paths.cs;../app/Settings.cs" LinkBase="Shared" />
     <EmbeddedResource Include="../app/Assets/*.png" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../install.sh" LogicalName="install.sh" />
     <EmbeddedResource Include="../dictionary.txt" LogicalName="dictionary.txt" />
   </ItemGroup>
   <ItemGroup>

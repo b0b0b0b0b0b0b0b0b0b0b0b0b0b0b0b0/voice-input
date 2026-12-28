@@ -32,7 +32,7 @@ public partial class App : Application
         }
         _single = new Mutex(true, "VoiceInput.Single", out var first);
         _called = new EventWaitHandle(false, EventResetMode.AutoReset, "VoiceInput.Show");
-        if (!first)
+        if (!first && !(e.Args.Contains("--updated") && Freed(_single)))
         {
             _called.Set();
             Shutdown();
@@ -58,9 +58,22 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        _ = Setup.CleanAsync();
         _controller = new Controller();
         ThreadPool.RegisterWaitForSingleObject(_called,
             (_, _) => Dispatcher.BeginInvoke(() => _controller.Reveal(true)), null, Timeout.Infinite, false);
+    }
+
+    static bool Freed(Mutex single)
+    {
+        try
+        {
+            return single.WaitOne(15000);
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
+        }
     }
 
     static bool Loads(string library) => NativeLibrary.TryLoad(library, typeof(App).Assembly, null, out _);

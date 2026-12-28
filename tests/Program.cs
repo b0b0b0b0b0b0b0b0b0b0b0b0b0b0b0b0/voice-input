@@ -30,6 +30,7 @@ static class Program
         Words();
         Snapping();
         Switching();
+        Updating();
         Covering();
         var link = Path.Combine(Path.GetTempPath(), "Голосовой ввод こんにちは.lnk");
         Shortcut.Create(link, Environment.ProcessPath!, Path.GetTempPath());
@@ -215,6 +216,56 @@ static class Program
         Check("готового нет", false, pill.HasReady);
         pill.Clear();
         Check("очистка", "", pill.Text);
+    }
+
+    static void Updating()
+    {
+        const string start = "https://github.com/b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0/voice-input/releases/download/";
+        string Answer(string address, string label, string digest) => $$"""
+            {"tag_name":"v1.10.0","assets":[{"name":"a.exe","label":"{{label}}","browser_download_url":"{{address}}","digest":"{{digest}}","size":4}]}
+            """;
+        var release = Updates.Read(Answer(start + "v1.10.0/a.exe", "", "sha256:ab"), "a.exe");
+        Check("новая версия больше старой", true, release.Version > new Version(1, 9, 9));
+        Check("сумма файла", "ab", release.Hash);
+        Check("файл от прошлой версии", new Version(1, 6, 1), Updates.Read(Answer(start + "v1.10.0/a.exe", "a.exe (1.6.1)", "sha256:ab"), "a.exe").Version);
+        Check("чужой адрес не берёт", true, Refuses(() => Updates.Read(Answer("https://example.com/a.exe", "", "sha256:ab"), "a.exe")));
+        Check("без суммы не берёт", true, Refuses(() => Updates.Read(Answer(start + "a.exe", "", ""), "a.exe")));
+        Check("нет файла", true, Refuses(() => Updates.Read(Answer(start + "a.exe", "", "sha256:ab"), "b.exe")));
+        Check("версия программы", 3, Updates.Current.ToString().Split('.').Length);
+        var folder = Directory.CreateTempSubdirectory("voice-input").FullName;
+        try
+        {
+            var (program, fresh) = (Path.Combine(folder, "a.exe"), Path.Combine(folder, "a.exe.new"));
+            File.WriteAllText(program, "старая");
+            Check("нет нового файла, старый цел", true, Refuses(() => Setup.Replace(program, fresh)) && File.ReadAllText(program) == "старая");
+            File.WriteAllText(fresh, "новая");
+            Setup.Replace(program, fresh);
+            Check("portable заменился", "новая", File.ReadAllText(program));
+            var small = ModelStore.Files.First(file => file.Size < 10_000);
+            var address = "https://github.com/b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0/voice-input/releases/download/model-gigaam-v4/" + Path.GetFileName(small.Path);
+            var good = new Release(new Version(1, 0, 0), address, small.Hash, small.Size);
+            Check("скачалось и сошлось", false, Refuses(() => Fetch(good)));
+            Check("подменённый файл не берёт", true, Refuses(() => Fetch(good with { Hash = new string('0', 64) })) && !File.Exists(fresh));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+
+        void Fetch(Release from) => Task.Run(() => Updates.DownloadAsync(from, Path.Combine(folder, "a.exe.new"), new Progress<double>())).GetAwaiter().GetResult();
+
+        bool Refuses(Action action)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException)
+            {
+                return true;
+            }
+        }
     }
 
     static void Loading()

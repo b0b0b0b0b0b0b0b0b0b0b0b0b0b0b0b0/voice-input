@@ -25,6 +25,55 @@ static class Setup
         !Paths.Portable && !File.Exists(Path.Combine(AppContext.BaseDirectory, "VoiceInput.dll"))
         && !string.Equals(Environment.ProcessPath, Program, StringComparison.OrdinalIgnoreCase);
 
+    static readonly string Fetched = Path.Combine(Paths.Root, "update");
+    static readonly string Old = Environment.ProcessPath + ".old";
+
+    public static string Download => Paths.Portable
+        ? Environment.ProcessPath + ".new"
+        : Path.Combine(Directory.CreateDirectory(Fetched).FullName, "VoiceInput.exe");
+
+    public static void Update(string fresh)
+    {
+        if (Paths.Portable)
+            Replace(Environment.ProcessPath!, fresh);
+        using var process = Process.Start(new ProcessStartInfo(Paths.Portable ? Environment.ProcessPath! : fresh, Paths.Portable ? "--updated" : "")
+        {
+            UseShellExecute = false,
+        });
+    }
+
+    internal static void Replace(string program, string fresh)
+    {
+        var old = program + ".old";
+        File.Move(program, old, true);
+        try
+        {
+            File.Move(fresh, program);
+        }
+        catch
+        {
+            File.Move(old, program);
+            throw;
+        }
+    }
+
+    public static async Task CleanAsync()
+    {
+        for (var i = 0; i < 20 && (File.Exists(Old) || Directory.Exists(Fetched)); i++)
+        {
+            await Task.Delay(1000);
+            try
+            {
+                File.Delete(Old);
+                if (Directory.Exists(Fetched))
+                    Directory.Delete(Fetched, true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
     public static int Check()
     {
         try
@@ -155,6 +204,8 @@ static class Setup
             StopOthers();
             foreach (var file in new[] { Table, Menu, Paths.Settings, Paths.Dictionary, Paths.Errors, Path.Combine(Folder, Notices) })
                 File.Delete(file);
+            if (Directory.Exists(Fetched))
+                Directory.Delete(Fetched, true);
             foreach (var model in new[] { "gigaam-v4", "gigaam-v4-stream" })
                 if (Directory.Exists(Path.Combine(Paths.Models, model)))
                     Directory.Delete(Path.Combine(Paths.Models, model), true);

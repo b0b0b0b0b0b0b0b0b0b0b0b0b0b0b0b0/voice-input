@@ -91,6 +91,16 @@ if sudo modprobe uinput && [ -e /dev/uinput ]; then
 else
 	echo "виртуальную клавиатуру здесь не проверить"
 fi
+printf '#!/bin/sh\nexec sudo "$@" --allow-downgrades\n' | sudo tee /usr/local/bin/pkexec >/dev/null
+sudo chmod 755 /usr/local/bin/pkexec
+dist/check/voice-input --update | tee "$out/update.txt"
+sleep 12
+cat "$data/update.log" | tail -5
+new=$(sed -n 's/^ставлю //p' "$out/update.txt")
+check "обновилась из меню до $new" "[ -n '$new' ] && [ \"\$(dpkg-query -W -f '\${Version}' voice-input)\" = '$new' ]"
+check "после обновления запустилась сама" "[ \"\$(pgrep -xc voice-input)\" = 1 ] && ! kill -0 $app 2>/dev/null"
+check "скачанное убрано" "! ls -d /tmp/voice-input-*"
+app=$(pgrep -x voice-input)
 sudo apt-get remove -y -q voice-input >/dev/null
 check "удалилась" "[ ! -e /usr/bin/voice-input ] && ! kill -0 $app 2>/dev/null"
 echo $bad > "$out/result"

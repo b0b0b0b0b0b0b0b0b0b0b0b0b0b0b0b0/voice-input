@@ -12,7 +12,7 @@ sealed class Tray : IDisposable
     readonly Icon _busy = Load("listening.ico");
     readonly string _hint;
 
-    public Tray(Settings settings, Action toggle, Action restore, Action<bool> reveal, Action changed, Action exit)
+    public Tray(Settings settings, Action toggle, Action restore, Action<bool> reveal, Action changed, Action update, Action exit)
     {
         _hint = $"Голосовой ввод, {settings.Hotkey}";
         var menu = new ContextMenuStrip();
@@ -36,6 +36,7 @@ sealed class Tray : IDisposable
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{Paths.Dictionary}\""));
         });
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add($"Проверить обновления (сейчас {Updates.Current})", null, (_, _) => update());
         menu.Items.Add("Выход", null, (_, _) => exit());
         _icon = new NotifyIcon { Icon = _idle, Text = _hint, ContextMenuStrip = menu, Visible = true };
         _icon.MouseClick += (_, e) =>

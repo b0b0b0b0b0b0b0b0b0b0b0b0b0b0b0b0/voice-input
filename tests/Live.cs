@@ -18,6 +18,12 @@ static class Live
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
             throw new InvalidOperationException("Двигает мышь, запускать только на GitHub");
+        var folder = Directory.CreateTempSubdirectory("voice-input").FullName;
+        var release = Updates.LatestAsync("VoiceInput.exe", Environment.GetEnvironmentVariable("GH_TOKEN")).GetAwaiter().GetResult();
+        var file = Path.Combine(folder, "VoiceInput.exe");
+        Updates.DownloadAsync(release, file, new Progress<double>()).GetAwaiter().GetResult();
+        check($"обновление {release.Version} скачалось", release.Size, new FileInfo(file).Length);
+        File.WriteAllText("update.txt", file);
         foreach (var shared in new[] { false, true })
             Chats(shared, check).GetAwaiter().GetResult();
     }
