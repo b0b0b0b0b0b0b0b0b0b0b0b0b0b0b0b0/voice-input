@@ -29,7 +29,7 @@ function Find-Package($name, $filter = '*') {
 $onnx = Find-Package 'microsoft.ml.onnxruntime'
 $net = Find-Package 'microsoft.netcore.app.runtime.win-x64' '10.*'
 $desktop = Find-Package 'microsoft.windowsdesktop.app.runtime.win-x64' '10.*'
-$notices = foreach ($file in 'LICENSE', 'licenses/NAudio.txt', "$onnx/LICENSE", "$onnx/ThirdPartyNotices.txt", "$net/LICENSE.TXT", "$net/THIRD-PARTY-NOTICES.TXT", "$desktop/LICENSE") {
+$notices = foreach ($file in 'LICENSE', 'LICENSE-ART', 'licenses/NAudio.txt', "$onnx/LICENSE", "$onnx/ThirdPartyNotices.txt", "$net/LICENSE.TXT", "$net/THIRD-PARTY-NOTICES.TXT", "$desktop/LICENSE") {
     "===== $($file.Replace($packages, '').Trim('/\'))"
     [IO.File]::ReadAllText((Resolve-Path $file))
 }

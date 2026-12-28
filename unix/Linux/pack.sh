@@ -12,7 +12,7 @@ cp unix/Linux/package/70-voice-input.rules "$root/usr/lib/udev/rules.d/"
 echo uinput > "$root/usr/lib/modules-load.d/voice-input.conf"
 cp app/Assets/idle.png "$root/usr/share/icons/hicolor/64x64/apps/voice-input.png"
 packages=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')
-for file in LICENSE "$packages"/microsoft.ml.onnxruntime/*/LICENSE "$packages"/microsoft.ml.onnxruntime/*/ThirdPartyNotices.txt licenses/Avalonia.txt; do
+for file in LICENSE LICENSE-ART "$packages"/microsoft.ml.onnxruntime/*/LICENSE "$packages"/microsoft.ml.onnxruntime/*/ThirdPartyNotices.txt licenses/Avalonia.txt; do
 	echo "===== ${file#"$packages"/}"
 	cat "$file"
 	echo

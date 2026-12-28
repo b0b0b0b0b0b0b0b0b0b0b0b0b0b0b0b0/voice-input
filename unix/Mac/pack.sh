@@ -17,7 +17,7 @@ echo "нужна macOS $minimum"
 sed -e "s/VERSION/$version/" -e "s/MINIMUM/$minimum/" unix/Mac/package/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 cp unix/Mac/package/icon.icns "$app/Contents/Resources/"
-for file in LICENSE "$packages"/microsoft.ml.onnxruntime/*/LICENSE "$packages"/microsoft.ml.onnxruntime/*/ThirdPartyNotices.txt licenses/Avalonia.txt; do
+for file in LICENSE LICENSE-ART "$packages"/microsoft.ml.onnxruntime/*/LICENSE "$packages"/microsoft.ml.onnxruntime/*/ThirdPartyNotices.txt licenses/Avalonia.txt; do
 	echo "===== ${file#"$packages"/}"
 	cat "$file"
 	echo
