@@ -100,15 +100,11 @@ jobs:
           path: dist/VoiceInput*.exe
   ubuntu:
     uses: ./.github/workflows/ubuntu.yml
-  mac:
-    uses: ./.github/workflows/mac.yml
   release:
     needs: [build, ubuntu]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      tag: ${{ steps.publish.outputs.tag }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -122,18 +118,11 @@ jobs:
           name: release-ubuntu
           path: files
       - name: Выпуск
-        id: publish
         run: |
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
           known=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
           if grep -qxF "v$version" <<< "$known"; then
             echo "v$version уже выпущена"
-            mac() { gh release view "$1" --json assets --jq '.assets[] | select(.name == "voice-input-mac-x64.tar.gz") | .digest'; }
-            before=$(gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]' | grep -vxF "v$version" | sort -V | tail -1)
-            if [ "$(mac "v$version")" = "$(mac "$before")" ]; then
-              echo "Для Мака там файлы от $before, доложу новые"
-              echo "tag=v$version" >> "$GITHUB_OUTPUT"
-            fi
             exit 0
           fi
           before=$(gh release view --json tagName --jq .tagName)
@@ -151,20 +140,3 @@ jobs:
             esac
           done
           gh release create "v$version" "${list[@]}" --target "$GITHUB_SHA" --title "Голосовой ввод $version" --notes-file release-notes.md
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-  mac-release:
-    needs: [mac, release]
-    if: needs.release.outputs.tag != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: release-mac
-          path: files
-      - run: |
-          [ "$(ls files | wc -l)" = 2 ]
-          gh release upload "${{ needs.release.outputs.tag }}" files/* --clobber --repo "$GITHUB_REPOSITORY"

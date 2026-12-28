@@ -1,19 +1,55 @@
 name: Mac
 
 on:
-  workflow_call:
-  push:
-    branches: [unix]
+  workflow_run:
+    workflows: [Сборка]
+    types: [completed]
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: mac
+  cancel-in-progress: false
+
 jobs:
+  need:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.look.outputs.tag }}
+      ref: ${{ steps.look.outputs.ref }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Нужна ли новая сборка
+        id: look
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          label=$(gh release view "$tag" --json assets --jq '.assets[] | select(.name == "voice-input-mac-x64.tar.gz") | .label // ""')
+          mac=$(sed -nE 's/.*\(([0-9.]+)\)$/\1/p' <<< "$label")
+          if [ -z "$mac" ]; then
+            echo "Для Мака в $tag всё на месте"
+            exit 0
+          fi
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          ref=$tag
+          if [ "v$version" = "$tag" ]; then ref=$(git rev-parse HEAD); fi
+          echo "В $tag для Мака лежит $mac, собираю новую из $ref"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
   mac:
+    needs: need
+    if: needs.need.outputs.tag != ''
     runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.need.outputs.ref }}
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
@@ -40,3 +76,20 @@ jobs:
         with:
           name: release-mac
           path: dist/*.tar.gz
+  release:
+    needs: [need, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.need.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-mac
+          path: files
+      - name: Доложить в выпуск
+        run: |
+          [ "$(ls files | wc -l)" = 2 ]
+          gh release upload "$TAG" files/* --clobber --repo "$GITHUB_REPOSITORY"
