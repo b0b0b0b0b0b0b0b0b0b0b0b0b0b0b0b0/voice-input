@@ -8,6 +8,7 @@ public partial class App : Application
 {
     Mutex? _single;
     Controller? _controller;
+    EventWaitHandle? _called;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -17,7 +18,7 @@ public partial class App : Application
             Shutdown(Setup.Check());
             return;
         }
-        if (e.Args.Contains("--uninstall"))
+        if (e.Args.Contains("--uninstall") && !Paths.Portable)
         {
             Setup.Uninstall(e.Args.Contains("--quiet"));
             Shutdown();
@@ -30,7 +31,14 @@ public partial class App : Application
             return;
         }
         _single = new Mutex(true, "VoiceInput.Single", out var first);
+        _called = new EventWaitHandle(false, EventResetMode.AutoReset, "VoiceInput.Show");
         if (!first)
+        {
+            _called.Set();
+            Shutdown();
+            return;
+        }
+        if (!Setup.CanWrite())
         {
             Shutdown();
             return;
@@ -51,6 +59,8 @@ public partial class App : Application
             return;
         }
         _controller = new Controller();
+        ThreadPool.RegisterWaitForSingleObject(_called,
+            (_, _) => Dispatcher.BeginInvoke(() => _controller.Reveal(true)), null, Timeout.Infinite, false);
     }
 
     static bool Loads(string library) => NativeLibrary.TryLoad(library, typeof(App).Assembly, null, out _);

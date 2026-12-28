@@ -39,4 +39,5 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $files = @(Get-ChildItem dist/publish -Recurse -File)
 if ($files.Count -ne 1) { throw "Extra files: $($files.Name -join ', ')" }
 Move-Item dist/publish/VoiceInput.exe dist/VoiceInput.exe
-Get-Item dist/VoiceInput.exe
+Copy-Item dist/VoiceInput.exe dist/VoiceInput-portable.exe
+Get-Item dist/*.exe

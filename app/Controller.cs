@@ -92,7 +92,10 @@ sealed partial class Controller : IDisposable
         if (_settings.Autostart)
             key.SetValue("VoiceInput", $"\"{path}\"");
         else
-            key.DeleteValue("VoiceInput", false);
+        {
+            if (key.GetValue("VoiceInput") is string known && known.Contains(path, StringComparison.OrdinalIgnoreCase))
+                key.DeleteValue("VoiceInput", false);
+        }
     }
 
     void Watch()
@@ -479,7 +482,7 @@ sealed partial class Controller : IDisposable
             Notice("Убрал. Вернуть текст можно правой кнопкой по розовому дракончику у часов");
     }
 
-    void Reveal(bool bring)
+    public void Reveal(bool bring)
     {
         if (!_button.IsVisible)
         {

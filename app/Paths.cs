@@ -4,9 +4,17 @@ namespace VoiceInput;
 
 static class Paths
 {
+    static readonly string Beside = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? "", "voice-input-data");
+
+    public static readonly bool Portable = IsPortable(Environment.ProcessPath ?? "", Directory.Exists(Beside));
+
     public static readonly string Root =
         Environment.GetEnvironmentVariable("VOICE_INPUT_HOME")
+        ?? (Portable ? Beside : null)
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "voice-input");
+
+    internal static bool IsPortable(string program, bool hasData) =>
+        hasData || Path.GetFileName(program).Contains("portable", StringComparison.OrdinalIgnoreCase);
 
     public static string Models => Path.Combine(Root, "models");
     public static string Settings => Path.Combine(Root, "settings.json");

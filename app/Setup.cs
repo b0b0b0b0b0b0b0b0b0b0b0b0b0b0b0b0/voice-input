@@ -21,7 +21,7 @@ static class Setup
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk");
 
     public static bool Needed =>
-        !File.Exists(Path.Combine(AppContext.BaseDirectory, "VoiceInput.dll"))
+        !Paths.Portable && !File.Exists(Path.Combine(AppContext.BaseDirectory, "VoiceInput.dll"))
         && !string.Equals(Environment.ProcessPath, Program, StringComparison.OrdinalIgnoreCase);
 
     public static int Check()
@@ -36,6 +36,24 @@ static class Setup
             Directory.CreateDirectory(Paths.Root);
             Log.Write(error);
             return 1;
+        }
+    }
+
+    public static bool CanWrite()
+    {
+        try
+        {
+            Directory.CreateDirectory(Paths.Root);
+            var probe = Path.Combine(Paths.Root, ".probe");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"В эту папку нельзя записывать:\n{Paths.Root}\n\nПеренеси программу в другую папку и запусти снова.",
+                Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
         }
     }
 

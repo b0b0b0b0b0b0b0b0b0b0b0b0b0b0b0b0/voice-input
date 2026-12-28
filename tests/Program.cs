@@ -30,6 +30,9 @@ static class Program
         Snapping();
         Switching();
         Covering();
+        Check("portable по имени", true, Paths.IsPortable(@"D:\Флешка\VoiceInput-portable (1).exe", false));
+        Check("portable по папке рядом", true, Paths.IsPortable(@"D:\VoiceInput.exe", true));
+        Check("обычная не portable", false, Paths.IsPortable(@"D:\portable\VoiceInput.exe", false));
         Editing();
         Carets();
         if (args.Contains("--net"))

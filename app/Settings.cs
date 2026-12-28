@@ -19,7 +19,7 @@ sealed class Settings
     public SideButton SideButton { get; set; } = SideButton.Off;
     public bool ShowButton { get; set; } = true;
     public bool WriteAtOnce { get; set; } = true;
-    public bool Autostart { get; set; } = true;
+    public bool Autostart { get; set; } = !Paths.Portable;
     public bool SendCommand { get; set; }
     public string[] AlwaysToEnd { get; set; } =
         ["Telegram", "AyuGram", "64Gram", "Discord", "DiscordPTB", "DiscordCanary", "Vesktop", "WhatsApp"];

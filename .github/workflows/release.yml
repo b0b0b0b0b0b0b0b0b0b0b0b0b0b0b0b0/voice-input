@@ -68,6 +68,16 @@ jobs:
           Assert 'ярлыков нет' (-not ((Test-Path $menu) -or (Test-Path $desktop)))
           Assert 'в приложениях нет' (-not (Test-Path $apps))
           Assert 'автозапуска нет' (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).VoiceInput)
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP/Флешка"
+          Copy-Item dist/VoiceInput-portable.exe $folder
+          $portable = Start-Process "$folder/VoiceInput-portable.exe" -PassThru
+          Start-Sleep 12
+          Assert 'portable работает' (-not $portable.HasExited)
+          Assert 'portable хранит всё рядом' (Test-Path "$folder/voice-input-data/settings.json")
+          Assert 'portable без ошибок' (-not (Test-Path "$folder/voice-input-data/errors.log"))
+          Assert 'portable не ставится' (-not ((Test-Path $root) -or (Test-Path $menu) -or (Test-Path $desktop) -or (Test-Path $apps)))
+          Assert 'portable без автозапуска' (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).VoiceInput)
+          $portable.Kill()
       - name: Выпуск
         run: |
           $version = ([xml](Get-Content app/VoiceInput.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ }
@@ -78,4 +88,4 @@ jobs:
             Write-Output "$tag уже выпущена"
             exit 0
           }
-          gh release create $tag dist/VoiceInput.exe --target $env:GITHUB_SHA --title "Голосовой ввод $version" --notes-file release-notes.md
+          gh release create $tag dist/VoiceInput.exe dist/VoiceInput-portable.exe --target $env:GITHUB_SHA --title "Голосовой ввод $version" --notes-file release-notes.md
