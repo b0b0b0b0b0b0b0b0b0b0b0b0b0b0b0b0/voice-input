@@ -98,6 +98,7 @@ sealed class WordFixer
 
     public string Fix(string text)
     {
+        text = Stammer.Single(text);
         if (Clean)
             text = Stammer.Clean(text);
         foreach (var (heard, written) in _rules)

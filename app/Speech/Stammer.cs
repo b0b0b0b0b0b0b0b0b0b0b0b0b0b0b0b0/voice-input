@@ -32,6 +32,11 @@ static partial class Stammer
     [GeneratedRegex("^(?:ни|по)?ху(?:й|я|ю|е|ем|и|ев|ям)$")]
     private static partial Regex Strong();
 
+    [GeneratedRegex(@"([.,!?…:;])(?:\s+[.,!?…:;])+(?=\s|$)")]
+    private static partial Regex Twice();
+
+    public static string Single(string text) => Twice().Replace(text, "$1");
+
     public static string Clean(string text)
     {
         var words = new List<Word>();

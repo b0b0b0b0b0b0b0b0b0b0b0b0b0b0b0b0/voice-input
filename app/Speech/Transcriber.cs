@@ -108,6 +108,7 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     string Read(List<float[]> mel)
     {
         var (mark, text) = Together(mel) ?? (_mark, model.Recognize(mel));
+        text = text.TrimStart([.. Marks, ' ']);
         if (text.Length == 0 || Knock(text, mel))
             return "";
         _before = mel.Count > Memory ? mel.GetRange(mel.Count - Memory, Memory) : [.. mel];
