@@ -16,12 +16,16 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v5
+        with:
+          path: ~/.local/share/voice-input/models
+          key: model-${{ hashFiles('app/Speech/ModelStore.cs') }}-linux
       - name: Пакет
         run: bash unix/Linux/pack.sh && ls -l dist/voice-input.deb
       - name: Проверка вживую
         run: |
           sudo apt-get update -q >/dev/null
-          sudo apt-get install -y -q xvfb openbox pulseaudio espeak-ng python3-tk imagemagick xclip dbus-x11 >/dev/null
+          sudo apt-get install -y -q xvfb openbox pulseaudio espeak-ng python3-tk imagemagick sox picom x11-xserver-utils xclip dbus-x11 >/dev/null
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' bash unix/Linux/check.sh
       - uses: actions/upload-artifact@v6
         if: always()
@@ -46,6 +50,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v5
+        with:
+          path: ~/Library/Application Support/voice-input/models
+          key: model-${{ hashFiles('app/Speech/ModelStore.cs') }}-mac
       - name: Программа
         run: bash unix/Mac/pack.sh ${{ matrix.kind }}
       - name: Проверка вживую
