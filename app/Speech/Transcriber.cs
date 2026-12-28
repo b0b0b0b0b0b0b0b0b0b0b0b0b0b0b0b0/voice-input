@@ -8,9 +8,10 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     const int Breath = 10;
     const float Doubt = 0.4f;
     const float Whisper = 5;
+    const float Farther = 2.5f;
     const string Marks = ".,!?…:;";
 
-    static readonly string[] Knocks = ["да", "нет", "окей", "okay", "ok", "угу", "ага", "а", "ну", "и", "м"];
+    static readonly string[] Knocks = ["да", "нет", "окей", "okay", "ok", "угу", "ага", "а", "ну", "и", "м", "спасибо", "mm-hmm", "hmm", "yeah"];
 
     readonly int _pause = eager ? 20 : 28;
     readonly int _longPause = eager ? 16 : 18;
@@ -115,10 +116,15 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
         return Join(mark, body);
     }
 
-    bool Knock(string text, List<float[]> mel) =>
-        !text.Contains(' ') && _before.Count > 0 && Loudest(_before) - Loudest(mel) > Whisper
-        || Knocks.Contains(text.Trim([.. Marks, ' ', '-']).ToLowerInvariant())
-        && model.Tokens(mel) is not [{ Sure: >= Doubt }, ..];
+    bool Knock(string text, List<float[]> mel)
+    {
+        if (text.Contains(' '))
+            return false;
+        var quieter = _before.Count > 0 ? Loudest(_before) - Loudest(mel) : 0;
+        return quieter > Whisper
+            || (quieter > Farther || Knocks.Contains(text.Trim([.. Marks, '-']).ToLowerInvariant()))
+            && model.Tokens(mel) is not [{ Sure: >= Doubt }, ..];
+    }
 
     static float Loudest(List<float[]> mel) => mel.Max(frame => frame.Average());
 
