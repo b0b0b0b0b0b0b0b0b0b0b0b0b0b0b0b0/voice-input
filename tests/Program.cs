@@ -110,6 +110,8 @@ static class Program
         Check("одинокая точка цела", ". Да", fixer.Fix(". Да"));
         Check("ChatGPT", "Спроси ChatGPT", fixer.Fix("Спроси чат ГПТ"));
         Check("новые слова", "Б = бб, ббб" + Environment.NewLine, WordFixer.Fresh("А = аа, ааа\nБ = бб, ббб", "Своё = аа", "ааа"));
+        Check("новое в старую строку", ("# А = x\r\nА = аа, ааа\r\nВ = вв", "Б = бб\r\n"),
+            WordFixer.Merge("# А = x\r\nА = аа\r\nВ = вв", "А = ааа\r\nБ = бб\r\n"));
         Check("удалённое не вернулось", "", WordFixer.Fresh("А = аа", "", "аа"));
         Check("пак", "Ресурспак готов", fixer.Fix("Ресурс Пак готов"));
         Check("отправить", ("Привет.", true), Controller.TakeSend("Привет. Отправить."));

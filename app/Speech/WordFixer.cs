@@ -57,6 +57,23 @@ sealed class WordFixer
             .Select(group => $"{group.Key} = {string.Join(", ", group)}{Environment.NewLine}"));
     }
 
+    internal static (string Mine, string Left) Merge(string mine, string fresh)
+    {
+        var lines = mine.Split('\n');
+        var rest = "";
+        foreach (var line in fresh.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var cut = line.IndexOf('=');
+            var place = Array.FindIndex(lines, old => !old.TrimStart().StartsWith('#')
+                && old.IndexOf('=') is > 0 and var at && old[..at].Trim() == line[..cut].Trim() && old[(at + 1)..].Trim().Length > 0);
+            if (place < 0)
+                rest += line + "\n";
+            else
+                lines[place] = $"{lines[place].TrimEnd().TrimEnd(',')}, {line[(cut + 1)..].Trim()}{(lines[place].EndsWith('\r') ? "\r" : "")}";
+        }
+        return (string.Join('\n', lines), rest);
+    }
+
     static void Deliver()
     {
         var all = string.Join('\n', Pairs(Starter).Select(pair => pair.Heard));
@@ -72,6 +89,13 @@ sealed class WordFixer
             var encoding = reader.CurrentEncoding;
             reader.Dispose();
             var fresh = Fresh(Starter, mine, delivered);
+            if (!mine.Contains('\uFFFD'))
+            {
+                var (merged, rest) = Merge(mine, fresh);
+                if (merged != mine)
+                    File.WriteAllText(Paths.Dictionary, merged, encoding);
+                (mine, fresh) = (merged, rest);
+            }
             if (fresh.Length > 0)
                 File.AppendAllText(Paths.Dictionary, (mine.Length == 0 || mine.EndsWith('\n') ? "" : Environment.NewLine)
                     + Environment.NewLine + "# Пришло с обновлением" + Environment.NewLine + fresh, encoding);
