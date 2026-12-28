@@ -202,7 +202,7 @@ public partial class Pill : Window
         if (text.Length == 0)
             return "";
         var before = ReadyRange().Text;
-        return before.Length == 0 || char.IsWhiteSpace(before[^1]) ? text : " " + text;
+        return before.Length == 0 || char.IsWhiteSpace(before[^1]) || Speech.Transcriber.Sticks(text) ? text : " " + text;
     }
 
     void Edited()

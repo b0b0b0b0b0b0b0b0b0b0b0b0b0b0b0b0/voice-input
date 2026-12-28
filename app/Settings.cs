@@ -27,6 +27,7 @@ sealed class Settings
     public int ButtonSize { get; set => field = Math.Clamp(value, 32, 200); } = 56;
     public bool WriteAtOnce { get; set; } = true;
     public bool Autostart { get; set; } = !Paths.Portable;
+    public bool CleanRepeats { get; set; } = true;
     public bool SendCommand { get; set; }
     public string[] AlwaysToEnd { get; set; } =
         ["Telegram", "AyuGram", "64Gram", "Discord", "DiscordPTB", "DiscordCanary", "Vesktop", "WhatsApp"];

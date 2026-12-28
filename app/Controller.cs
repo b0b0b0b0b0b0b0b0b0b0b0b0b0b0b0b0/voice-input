@@ -41,6 +41,7 @@ sealed partial class Controller : IDisposable
     bool _switching;
     DateTime _nextFlush;
     string _said = "";
+    bool _fresh = true, _torn;
     string _last = "";
 
     public Controller()
@@ -260,9 +261,10 @@ sealed partial class Controller : IDisposable
         try
         {
             _pill.Begin();
+            (_fresh, _torn) = (true, false);
             _atOnce = _settings.WriteAtOnce && _obstacle == Obstacle.None;
             Dictation? mine = null;
-            mine = new Dictation(Model, WordFixer.Load(), update => _pill.Dispatcher.BeginInvoke(() =>
+            mine = new Dictation(Model, WordFixer.Load(_settings.CleanRepeats), update => _pill.Dispatcher.BeginInvoke(() =>
             {
                 if (ReferenceEquals(_dictation, mine))
                     _pill.Apply(update);
@@ -298,7 +300,7 @@ sealed partial class Controller : IDisposable
         var enter = false;
         if (_settings.SendCommand)
             (text, enter) = TakeSend(text);
-        var full = text.Length > 0 && !enter ? text + " " : text;
+        var full = Lead(text);
         var report = new InsertReport(InsertResult.Failed, 0);
         var away = Native.GetForegroundWindow() != _target.Window;
         try
@@ -307,7 +309,7 @@ sealed partial class Controller : IDisposable
         }
         finally
         {
-            _said += full[..Math.Min(report.Sent, full.Length)];
+            Wrote(full, report.Sent, enter);
             if (report.Result != InsertResult.Done)
                 _pill.PutBack(full[Math.Min(report.Sent, full.Length)..].Trim());
         }
@@ -315,6 +317,18 @@ sealed partial class Controller : IDisposable
         if (_state == State.Listening)
             _pill.SetMode(PillMode.Listening,
                 report.Result == InsertResult.Done ? "" : Explain(report.Result));
+    }
+
+    string Lead(string text) => _torn ? text : Transcriber.Lead(text, _fresh);
+
+    void Wrote(string full, int sent, bool enter)
+    {
+        sent = Math.Min(sent, full.Length);
+        _said += full[..sent];
+        if (sent > 0)
+            (_fresh, _torn) = (false, sent < full.Length && !char.IsWhiteSpace(full[sent]));
+        if (enter && sent == full.Length)
+            _fresh = true;
     }
 
     static string Explain(InsertResult result) => result switch
@@ -348,6 +362,7 @@ sealed partial class Controller : IDisposable
                 if (_state != State.Listening || _click != click)
                     continue;
                 (_target, _obstacle, _click) = (target, Obstacle.None, null);
+                (_fresh, _torn) = (true, false);
                 _atOnce = _settings.WriteAtOnce;
                 _nextFlush = DateTime.MinValue;
                 _pill.SetMode(PillMode.Listening, "");
@@ -381,6 +396,13 @@ sealed partial class Controller : IDisposable
         if (dictation.Error is not null)
             reason ??= "Распознавание сломалось, подробности в файле errors.log";
         var text = _pill.Text;
+        if (text.Length > 0 && text.All(char.IsPunctuation))
+        {
+            if (!_fresh && _obstacle == Obstacle.None)
+                Wrote(text, (await _target.ReturnAndInsertAsync(text + " ", false, _pill.Handle)).Sent, false);
+            _pill.Clear();
+            text = "";
+        }
         if (text.Length == 0)
         {
             Close();
@@ -426,6 +448,7 @@ sealed partial class Controller : IDisposable
             return;
         }
         _target = target;
+        (_fresh, _torn) = (true, false);
         await InsertAsync(_pill.Text);
     }
 
@@ -434,9 +457,11 @@ sealed partial class Controller : IDisposable
         var enter = false;
         if (_settings.SendCommand)
             (text, enter) = TakeSend(text);
-        var full = text.Length > 0 && !enter ? text + " " : text;
+        var full = Lead(text);
+        if (full.Length > 0 && !enter)
+            full += " ";
         var report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
-        _said += full[..Math.Min(report.Sent, full.Length)];
+        Wrote(full, report.Sent, enter);
         if (report.Result == InsertResult.Done)
         {
             _pill.Clear();

@@ -27,6 +27,7 @@ sealed class Tray : IDisposable
             ("Не использовать", SideButton.Off), ("Ближняя, «Назад»", SideButton.Near), ("Дальняя, «Вперёд»", SideButton.Far),
         ], () => settings.SideButton, button => settings.SideButton = button));
         menu.Items.Add(Switch("Писать сразу в поле, пока говорю", settings.WriteAtOnce, on => settings.WriteAtOnce = on));
+        menu.Items.Add(Switch("Убирать слова, сказанные дважды", settings.CleanRepeats, on => settings.CleanRepeats = on));
         menu.Items.Add(Switch("Голосом «отправить» нажимать Enter", settings.SendCommand, on => settings.SendCommand = on));
         menu.Items.Add(Switch("Запускать вместе с Windows", settings.Autostart, on => settings.Autostart = on));
         menu.Items.Add("Открыть словарь", null, (_, _) =>

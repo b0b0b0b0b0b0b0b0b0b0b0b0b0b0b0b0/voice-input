@@ -4,6 +4,9 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
 {
     const int HardLimit = 1500;
     const int Tail = 8;
+    const int Memory = 800;
+    const int Breath = 10;
+    const string Marks = ".,!?…:;";
 
     readonly int _pause = eager ? 20 : 28;
     readonly int _longPause = eager ? 16 : 18;
@@ -15,7 +18,8 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     int _start;
     int _sent;
     bool _spoken;
-    bool _open;
+    List<float[]> _before = [];
+    string _mark = "";
 
     public string Draft => model.Vocabulary.Decode(_tokens);
     public int SilentFrames { get; private set; }
@@ -36,15 +40,21 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     {
         if (_segment.Count > _sent)
             Step(_segment.Count - _sent);
-        var mel = _segment;
-        var text = _tokens.Count > 0 || !_spoken && mel.Count is > 30 and < 300 ? model.Recognize(mel) : "";
+        var text = _tokens.Count > 0 || !_spoken && _segment.Count is > 30 and < 300 ? Read(_segment) : "";
         _segment.Clear();
         _tokens.Clear();
         _sent = 0;
-        return Continue(text);
+        text += _mark;
+        _mark = "";
+        return text;
     }
 
-    public void Drop() => Trim(_live.Frames);
+    public void Drop()
+    {
+        Trim(_live.Frames);
+        _before = [];
+        _mark = "";
+    }
 
     void Step(int count)
     {
@@ -84,20 +94,48 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
 
     string Cut(int frame)
     {
-        var text = model.Recognize(_segment.GetRange(0, Math.Min(_segment.Count, (frame - _start) * SpeechModel.MelPerFrame)));
+        var text = Read(_segment.GetRange(0, Math.Min(_segment.Count, (frame - _start) * SpeechModel.MelPerFrame)));
         Trim(frame);
         _spoken = true;
-        return Continue(text);
+        return text;
     }
 
-    string Continue(string text)
+    string Read(List<float[]> mel)
     {
+        var (mark, text) = Together(mel) ?? (_mark, model.Recognize(mel));
         if (text.Length == 0)
-            return text;
-        if (_open && text[0] is >= 'А' and <= 'Я' && (text.Length < 2 || !char.IsUpper(text[1])))
-            text = char.ToLower(text[0]) + text[1..];
-        _open = char.IsLetterOrDigit(text[^1]) || text[^1] == ',';
-        return text;
+            return "";
+        _before = mel.Count > Memory ? mel.GetRange(mel.Count - Memory, Memory) : [.. mel];
+        var body = text.TrimEnd(Marks.ToCharArray());
+        _mark = text[body.Length..];
+        return Join(mark, body);
+    }
+
+    (string Mark, string Text)? Together(List<float[]> mel)
+    {
+        if (_before.Count == 0)
+            return null;
+        var (left, right) = Closer(_before, mel);
+        var tokens = model.Tokens([.. left, .. right]);
+        var border = left.Count / SpeechModel.MelPerFrame;
+        var split = tokens.FindIndex(token => token.Frame >= border - 1 && model.Vocabulary.StartsWord(token));
+        if (split <= 0)
+            return null;
+        var known = model.Vocabulary.Decode(tokens.Take(split));
+        return (known[known.TrimEnd(Marks.ToCharArray()).Length..], model.Vocabulary.Decode(tokens.Skip(split)));
+    }
+
+    static (List<float[]> Left, List<float[]> Right) Closer(List<float[]> left, List<float[]> right)
+    {
+        var all = left.Concat(right).Select(frame => frame.Average()).Order().ToArray();
+        var (floor, voice) = (all[all.Length / 20], all[all.Length * 9 / 10]);
+        var limit = floor + (voice - floor) * 0.3f;
+        var end = left.FindLastIndex(frame => frame.Average() > limit) + 1;
+        var start = Math.Max(0, right.FindIndex(frame => frame.Average() > limit));
+        end = Math.Min(left.Count, end + Breath);
+        start = Math.Max(0, start - Breath);
+        end -= end % SpeechModel.MelPerFrame;
+        return (left.GetRange(0, end), right.GetRange(start, right.Count - start));
     }
 
     void Trim(int frame)
@@ -112,7 +150,12 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     }
 
     public static string Join(string left, string right) =>
-        left.Length == 0 ? right : right.Length == 0 ? left : left + " " + right;
+        left.Length == 0 ? right : right.Length == 0 ? left : Sticks(right) ? left + right : left + " " + right;
+
+    public static string Lead(string text, bool fresh) =>
+        fresh ? text.TrimStart([.. Marks, ' ', '-']) : text.Length == 0 || Sticks(text) ? text : " " + text;
+
+    public static bool Sticks(string text) => text.Length > 0 && (Marks.Contains(text[0]) || text[0] == '-' && text.Length > 1 && char.IsLetter(text[1]));
 
     public void Dispose() => _live.Dispose();
 }

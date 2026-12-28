@@ -41,6 +41,10 @@ static class Program
         Carets();
         if (args.Contains("--net"))
             Loading();
+        if (Option(args, "--clean") is { } file)
+            foreach (var line in File.ReadLines(file))
+                if (Stammer.Clean(line) is var cleaned && cleaned != line)
+                    Console.WriteLine($"- {line}\n+ {cleaned}");
         if (Option(args, "--shots") is { } shots)
             Render(shots, Option(args, "--voice"));
         if (Option(args, "--speech") is { } speech)
@@ -55,6 +59,19 @@ static class Program
     static void Words()
     {
         var fixer = new WordFixer(WordFixer.Starter);
+        foreach (var (said, clean) in new[]
+        {
+            ("Ну хуй хуя тебе.", "Ну хуя тебе."), ("Именно из-за из-за моей речи", "Именно из-за моей речи"), ("Немецкие-то немецкие, а дрянь", "Немецкие-то немецкие, а дрянь"),
+            ("Я я хочу", "Я хочу"), ("Открой программу программы список", "Открой программы список"), ("я хочу я хочу спать", "я хочу спать"),
+            ("Да да, очень очень надо", "Да да, очень очень надо"), ("Чуть-чуть, да, да", "Чуть-чуть, да, да"), ("Они любят друг друга", "Они любят друг друга"),
+            ("Работа работает", "Работа работает"), ("Набери 100 100 500", "Набери 100 100 500"), ("Никто, никто не знает", "Никто, никто не знает"),
+            ("Так там всё все знают", "Так там всё все знают"), ("Скачай скачай. Скачай ещё", "Скачай. Скачай ещё"), ("", ""), (". Да", ". Да"),
+        })
+            Check($"повтор: {said}", clean, Stammer.Clean(said));
+        Check("точка липнет", "привет. Пока", Transcriber.Join("привет", ". Пока"));
+        Check("дефис липнет", "чуть-чуть", Transcriber.Join("чуть", "-чуть"));
+        Check("начало поля без точки", "Пока", Transcriber.Lead(". Пока", true));
+        Check("продолжение", " и пока", Transcriber.Lead("и пока", false));
         Check("названия", "Скачай этот мод с Modrinth", fixer.Fix("Скачай этот мод с модринт"));
         Check("окончание", "Поставь Fabric, а не NeoForge.", fixer.Fix("Поставь Фабрик, а не неофорджа."));
         Check("слитно", "Поставь Fabric, а не NeoForge, иначе", fixer.Fix("Поставь фабрик, а неупорш, иначе"));
@@ -284,6 +301,15 @@ static class Program
         return samples;
     }
 
+    static float[] Hesitate(float[] samples, int pause)
+    {
+        float Loud(int start) => samples.Skip(start).Take(1600).Sum(sample => sample * sample);
+        var quiet = Enumerable.Range(0, (samples.Length - 1600) / 800).Select(i => i * 800).MinBy(Loud);
+        var noise = samples.Skip(quiet).Take(1600).ToArray();
+        var gap = Enumerable.Range(0, samples.Length / 4 / 160).Select(i => samples.Length * 3 / 8 + i * 160).MinBy(Loud) + 800;
+        return [.. samples.Take(gap), .. Enumerable.Range(0, pause).Select(i => noise[i % 3200 < 1600 ? i % 1600 : 1599 - i % 1600]), .. samples.Skip(gap)];
+    }
+
     static void Speech(string folder)
     {
         var fixer = new WordFixer(WordFixer.Starter);
@@ -293,6 +319,8 @@ static class Program
         foreach (var file in Directory.GetFiles(folder, "*.wav").Order())
         {
             var samples = Read(file);
+            if (Environment.GetEnvironmentVariable("PAUSES") is { } pause)
+                samples = Hesitate(samples, (int)(double.Parse(pause, System.Globalization.CultureInfo.InvariantCulture) * 16000));
             var text = "";
             var dictation = new Dictation(() => model, fixer, update => text = update.Ready.Length > 0 ? text + "|" + update.Ready : text, true, false);
             foreach (var part in samples.Chunk(960))

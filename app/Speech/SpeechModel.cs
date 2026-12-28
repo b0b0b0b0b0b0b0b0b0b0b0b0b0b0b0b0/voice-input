@@ -52,10 +52,12 @@ sealed class SpeechModel : IDisposable
         return data;
     }
 
-    public string Recognize(IReadOnlyList<float[]> mel)
+    public string Recognize(IReadOnlyList<float[]> mel) => Vocabulary.Decode(Tokens(mel));
+
+    public List<Token> Tokens(IReadOnlyList<float[]> mel)
     {
         if (mel.Count < MelPerFrame)
-            return "";
+            return [];
         using var signal = OrtValue.CreateTensorValueFromMemory(
             Pack(mel, 0, mel.Count, mel.Count), [1, MelFrames.Bands, mel.Count]);
         using var length = OrtValue.CreateTensorValueFromMemory(new long[] { mel.Count }, [1]);
@@ -65,7 +67,7 @@ sealed class SpeechModel : IDisposable
         var frames = result[1].GetTensorDataAsSpan<int>()[0];
         var tokens = new List<Token>();
         _final.Decode(_final.Start(), result[0].GetTensorDataAsSpan<float>(), frames, stride, 0, tokens);
-        return Vocabulary.Decode(tokens);
+        return tokens;
     }
 
     public Live OpenLive() => new(this);

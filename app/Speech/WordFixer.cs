@@ -41,15 +41,19 @@ sealed class WordFixer
         }
     }
 
-    public static WordFixer Load()
+    public static WordFixer Load(bool clean = true)
     {
         if (!File.Exists(Paths.Dictionary))
             File.WriteAllText(Paths.Dictionary, Starter);
-        return new WordFixer(File.ReadAllText(Paths.Dictionary));
+        return new WordFixer(File.ReadAllText(Paths.Dictionary)) { Clean = clean };
     }
+
+    public bool Clean { get; init; } = true;
 
     public string Fix(string text)
     {
+        if (Clean)
+            text = Stammer.Clean(text);
         foreach (var (heard, written) in _rules)
             text = heard.Replace(text, match =>
                 char.IsLower(written[0]) && char.IsUpper(match.Value[0])

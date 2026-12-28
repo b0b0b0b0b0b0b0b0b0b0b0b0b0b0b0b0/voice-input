@@ -24,6 +24,9 @@ sealed class Vocabulary
 
     public int Blank { get; }
 
+    public bool StartsWord(Token token) => _pieces[token.Id].Length > 1 && _pieces[token.Id][0] == '\u2581' && char.IsLetterOrDigit(_pieces[token.Id][1])
+        || _pieces[token.Id] is "\u2581" or "-";
+
     public string Decode(IEnumerable<Token> tokens)
     {
         var text = new StringBuilder();
