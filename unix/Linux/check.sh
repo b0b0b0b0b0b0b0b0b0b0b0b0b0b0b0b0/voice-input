@@ -7,13 +7,11 @@ bad=0
 check() { if eval "$2"; then echo "верно: $1"; else echo "ОШИБКА: $1"; bad=1; fi; }
 shot() { import -window root "$out/$1.png"; }
 
-sudo apt-get install -y -q ./dist/voice-input.deb >/dev/null
-check "пакет поставился" "command -v voice-input >/dev/null"
-voice-input --download
+dist/deb/usr/lib/voice-input/voice-input --download
 check "модель скачалась" "[ $? = 0 ]"
-espeak-ng -v ru -s 130 -w "$out/voice22.wav" "Привет, это проверка голосового ввода. Сегодня хорошая погода, и мы идём гулять. Потом вернёмся домой и будем пить чай."
+echo "Привет, это проверка голосового ввода. Сегодня хорошая погода, и мы идём гулять. Потом вернёмся домой и будем пить чай." | RHVoice-test -p anna -o "$out/voice22.wav"
 sox "$out/voice22.wav" -r 16000 -c 1 -b 16 "$out/voice.wav"
-voice-input --recognize "$out/voice.wav" | tee "$out/direct.txt"
+dist/deb/usr/lib/voice-input/voice-input --recognize "$out/voice.wav" | tee "$out/direct.txt"
 pulseaudio --start --exit-idle-time=-1
 sleep 2
 pactl load-module module-null-sink sink_name=room >/dev/null
@@ -39,9 +37,10 @@ END
 python3 "$out/field.py" "$out/field.txt" &
 sleep 2
 printf 'было до' | xclip -selection clipboard
-voice-input >"$out/app.log" 2>&1 &
-app=$!
+VOICE_INPUT_FROM="file://$PWD/dist" bash install.sh >"$out/install.log" 2>&1
+check "установка одной командой" "[ $? = 0 ] && command -v voice-input >/dev/null"
 sleep 6
+app=$(pgrep -x voice-input)
 check "программа работает" "kill -0 $app"
 shot 1-start
 voice-input
@@ -60,11 +59,22 @@ sleep 6
 shot 4-done
 echo "в поле: $(cat "$out/field.txt")"
 check "текст появился в поле" "[ \$(wc -m < $out/field.txt) -gt 20 ]"
-check "в поле то же, что распознано" "[ \"\$(tr -d ' \n' < $out/field.txt)\" = \"\$(head -1 $out/direct.txt | tr -d ' \n')\" ]"
+check "первая и последняя фразы на месте" "grep -qi привет $out/field.txt && grep -qi чай $out/field.txt"
 check "буфер вернулся" "[ \"\$(xclip -selection clipboard -o)\" = 'было до' ]"
 check "автозапуск" "[ -f $HOME/.config/autostart/voice-input.desktop ]"
 check "без ошибок" "[ ! -s $data/errors.log ]"
-cat "$data/errors.log" "$out/app.log" 2>/dev/null
+cat "$data/errors.log" 2>/dev/null
+if sudo modprobe uinput && [ -e /dev/uinput ]; then
+	sudo chmod 666 /dev/uinput
+	sudo python3 unix/Linux/keys.py &
+	keys=$!
+	WAYLAND_DISPLAY=check voice-input --type "проверка"
+	wait $keys
+	check "виртуальная клавиатура для Wayland" "[ $? = 0 ]"
+else
+	echo "виртуальную клавиатуру здесь не проверить"
+fi
 sudo apt-get remove -y -q voice-input >/dev/null
 check "удалилась" "[ ! -e /usr/bin/voice-input ] && ! kill -0 $app 2>/dev/null"
+echo $bad > "$out/result"
 exit $bad

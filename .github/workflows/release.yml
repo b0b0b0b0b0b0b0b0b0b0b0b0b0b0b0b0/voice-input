@@ -5,7 +5,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -18,8 +18,6 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -78,14 +76,34 @@ jobs:
           Assert 'portable не ставится' (-not ((Test-Path $root) -or (Test-Path $menu) -or (Test-Path $desktop) -or (Test-Path $apps)))
           Assert 'portable без автозапуска' (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).VoiceInput)
           $portable.Kill()
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-windows
+          path: dist/VoiceInput*.exe
+  unix:
+    uses: ./.github/workflows/unix.yml
+  release:
+    needs: [build, unix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: files
+          merge-multiple: true
       - name: Выпуск
         run: |
-          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version | Where-Object { $_ }
-          $tag = "v$version"
-          $known = gh release list --limit 200 --json tagName --jq '.[].tagName'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ($known -contains $tag) {
-            Write-Output "$tag уже выпущена"
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          known=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          if grep -qxF "v$version" <<< "$known"; then
+            echo "v$version уже выпущена"
             exit 0
-          }
-          gh release create $tag dist/VoiceInput.exe dist/VoiceInput-portable.exe --target $env:GITHUB_SHA --title "Голосовой ввод $version" --notes-file release-notes.md
+          fi
+          ls -l files
+          [ "$(ls files | wc -l)" = 5 ]
+          gh release create "v$version" files/* --target "$GITHUB_SHA" --title "Голосовой ввод $version" --notes-file release-notes.md
