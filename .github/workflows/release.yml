@@ -80,23 +80,31 @@ jobs:
         with:
           name: release-windows
           path: dist/VoiceInput*.exe
-  unix:
-    uses: ./.github/workflows/unix.yml
+  ubuntu:
+    uses: ./.github/workflows/ubuntu.yml
+  mac:
+    uses: ./.github/workflows/mac.yml
   release:
-    needs: [build, unix]
+    needs: [build, ubuntu]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          pattern: release-*
+          name: release-windows
           path: files
-          merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-ubuntu
+          path: files
       - name: Выпуск
+        id: publish
         run: |
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
           known=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
@@ -104,11 +112,29 @@ jobs:
             echo "v$version уже выпущена"
             exit 0
           fi
+          gh release download --pattern 'voice-input-mac-*' --dir files
           ls -l files
           [ "$(ls files | wc -l)" = 5 ]
           gh release create "v$version" files/* --target "$GITHUB_SHA" --title "Голосовой ввод $version" --notes-file release-notes.md
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+  mac-release:
+    needs: [mac, release]
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-mac
+          path: files
+      - run: |
+          [ "$(ls files | wc -l)" = 2 ]
+          gh release upload "${{ needs.release.outputs.tag }}" files/* --clobber --repo "$GITHUB_REPOSITORY"
   new-mac:
-    needs: unix
+    needs: mac
     runs-on: macos-15
     timeout-minutes: 15
     continue-on-error: true
