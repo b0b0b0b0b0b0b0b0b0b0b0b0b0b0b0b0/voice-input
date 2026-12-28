@@ -26,6 +26,12 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--speech", var only, "--only"])
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            Speech(only);
+            return failed;
+        }
         Console.OutputEncoding = Encoding.UTF8;
         Words();
         Snapping();

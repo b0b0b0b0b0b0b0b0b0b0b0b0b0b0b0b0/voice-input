@@ -6,7 +6,10 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     const int Tail = 8;
     const int Memory = 800;
     const int Breath = 10;
+    const float Doubt = 0.4f;
     const string Marks = ".,!?…:;";
+
+    static readonly string[] Knocks = ["да", "окей", "okay", "ok", "угу", "ага", "а", "ну", "и", "м"];
 
     readonly int _pause = eager ? 20 : 28;
     readonly int _longPause = eager ? 16 : 18;
@@ -103,13 +106,17 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     string Read(List<float[]> mel)
     {
         var (mark, text) = Together(mel) ?? (_mark, model.Recognize(mel));
-        if (text.Length == 0)
+        if (text.Length == 0 || Knock(text, mel))
             return "";
         _before = mel.Count > Memory ? mel.GetRange(mel.Count - Memory, Memory) : [.. mel];
         var body = text.TrimEnd(Marks.ToCharArray());
         _mark = text[body.Length..];
         return Join(mark, body);
     }
+
+    bool Knock(string text, List<float[]> mel) =>
+        Knocks.Contains(text.Trim([.. Marks, ' ', '-']).ToLowerInvariant())
+        && model.Tokens(mel) is not [{ Sure: >= Doubt }, ..];
 
     (string Mark, string Text)? Together(List<float[]> mel)
     {

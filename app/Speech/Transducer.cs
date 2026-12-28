@@ -4,7 +4,7 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace VoiceInput.Speech;
 
-readonly record struct Token(int Id, int Frame);
+readonly record struct Token(int Id, int Frame, float Sure = 1);
 
 sealed class Vocabulary
 {
@@ -77,10 +77,10 @@ sealed class Transducer : IDisposable
                 vector[i] = encoded[i * stride + frame];
             for (var step = 0; step < MaxPerFrame; step++)
             {
-                var token = Best(vector, state.Prediction);
+                var (token, sure) = Best(vector, state.Prediction);
                 if (token == _blank)
                     break;
-                output.Add(new Token(token, offset + frame));
+                output.Add(new Token(token, offset + frame, sure));
                 Predict(state, token);
             }
         }
@@ -98,7 +98,7 @@ sealed class Transducer : IDisposable
         state.C = result[2].GetTensorDataAsSpan<float>().ToArray();
     }
 
-    int Best(float[] vector, float[] prediction)
+    (int Token, float Sure) Best(float[] vector, float[] prediction)
     {
         using var enc = OrtValue.CreateTensorValueFromMemory(vector, [1, Width, 1]);
         using var dec = OrtValue.CreateTensorValueFromMemory(prediction, [1, Hidden, 1]);
@@ -109,7 +109,12 @@ sealed class Transducer : IDisposable
         for (var i = 1; i < logits.Length; i++)
             if (logits[i] > logits[best])
                 best = i;
-        return best;
+        if (best == _blank)
+            return (best, 1);
+        var sum = 0f;
+        foreach (var logit in logits)
+            sum += MathF.Exp(logit - logits[best]);
+        return (best, 1 / sum);
     }
 
     public void Dispose()
