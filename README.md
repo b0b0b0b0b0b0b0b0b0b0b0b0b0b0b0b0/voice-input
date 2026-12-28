@@ -52,20 +52,27 @@ OBS = обс, абс
 
 ## Установка
 
-Готового установщика пока нет, программа собирается из исходников. Нужны Windows 11 и [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+1. Скачай архив со [страницы загрузок](https://github.com/b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0/voice-input/releases/latest).
+2. Распакуй его в папку, где программа останется насовсем: из неё она будет запускаться вместе с Windows.
+3. Запусти `VoiceInput.exe` и согласись скачать модель, около 500 МБ.
 
-```powershell
-git clone https://github.com/b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0/voice-input
-cd voice-input
-dotnet publish app -c Release -o "$HOME\voice-input\app"
-& "$HOME\voice-input\app\VoiceInput.exe"
-```
+Нужна 64-битная Windows 11. Если на компьютере нет библиотеки Visual C++, программа сама скажет и откроет страницу загрузки.
 
-При первом запуске программа спросит разрешения и скачает модель, около 500 МБ. Во время работы она занимает до 800 МБ оперативной памяти, а через 10 минут без диктовки освобождает её.
+Программа без платной подписи, поэтому Windows может показать синее окно «Система Windows защитила ваш компьютер». Нажми «Подробнее», потом «Выполнить в любом случае».
+
+Во время работы программа занимает до 800 МБ оперативной памяти, а через 10 минут без диктовки освобождает её.
 
 При запуске программа включает себе автозапуск. Убрать его можно в меню у часов.
 
-## Проверки
+## Сборка из исходников
+
+Нужен [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Готовый архив появится в папке `dist`:
+
+```powershell
+./pack.ps1
+```
+
+Проверки:
 
 ```powershell
 dotnet run --project tests
@@ -78,3 +85,7 @@ dotnet run --project tests
 - [GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), модель распознавания речи от команды GigaAM, лицензия MIT. Используются сборки ONNX: [для живого текста](https://huggingface.co/ai-babai/gigaam-v4-onnx) и [для готового](https://huggingface.co/istupakov/gigaam-v4-onnx).
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) запускает модель.
 - [NAudio](https://github.com/naudio/NAudio) получает звук с микрофона.
+
+## Лицензия
+
+[MIT](LICENSE). Лицензии библиотек лежат в архиве в папке `licenses`.
