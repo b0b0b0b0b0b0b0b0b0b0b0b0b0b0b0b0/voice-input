@@ -337,6 +337,7 @@ sealed partial class Controller : IDisposable
         InsertResult.KeysHeld => "Допишу, когда отпустишь Ctrl, Alt, Shift или Win",
         InsertResult.Password => "Это поле с паролем, туда не пишу",
         InsertResult.FieldLost => "Допишу, когда щёлкнешь в поле",
+        InsertResult.ChatChanged => "Тут другой чат. Вернись в прежний или щёлкни в поле, куда писать",
         _ => "Windows не дала вставить текст",
     };
 
@@ -476,6 +477,7 @@ sealed partial class Controller : IDisposable
             InsertResult.WindowChanged => "Не смог вернуться в прежнее окно. Щёлкни в поле и нажми «Вставить»",
             InsertResult.KeysHeld => "Зажата клавиша Ctrl, Alt, Shift или Win. Отпусти её и нажми «Вставить»",
             InsertResult.Password => "Это поле с паролем, туда не пишу",
+            InsertResult.ChatChanged => "Тут другой чат, туда не пишу. Щёлкни в нужное поле и нажми «Вставить»",
             InsertResult.FieldLost => "Курсор ушёл из поля. Щёлкни в него и нажми «Вставить»",
             _ => "Windows не дала вставить текст. Скопируй его и вставь сам",
         } + tail);

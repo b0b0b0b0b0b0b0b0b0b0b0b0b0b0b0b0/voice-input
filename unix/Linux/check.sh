@@ -37,6 +37,7 @@ END
 python3 "$out/field.py" "$out/field.txt" &
 sleep 2
 printf 'было до' | xclip -selection clipboard
+printf 'выделено до' | xclip -selection primary
 mkdir -p "$data"
 echo '{ "ButtonSize": 96, "ButtonLook": "Microphone" }' > "$data/settings.json"
 VOICE_INPUT_FROM="file://$PWD/dist" bash install.sh >"$out/install.log" 2>&1
@@ -63,6 +64,20 @@ echo "в поле: $(cat "$out/field.txt")"
 check "текст появился в поле" "[ \$(wc -m < $out/field.txt) -gt 20 ]"
 check "первая и последняя фразы на месте" "grep -qi привет $out/field.txt && grep -qi чай $out/field.txt"
 check "буфер вернулся" "[ \"\$(xclip -selection clipboard -o)\" = 'было до' ]"
+check "выделенное вернулось" "[ \"\$(xclip -selection primary -o)\" = 'выделено до' ]"
+voice-input --type "НЕЛЬЗЯ"
+sleep 5
+check "чужая программа через нас не печатает" "! grep -q НЕЛЬЗЯ $out/field.txt"
+dotnet publish unix -c Release -r linux-x64 --self-contained true -p:Checks=true -p:DebugType=none -o dist/check --nologo -v q
+memory() { VOICE_INPUT_HOME="$PWD/dist/home" /usr/bin/time -f %M -o "$out/memory.txt" dist/check/voice-input --type "$1" >/dev/null; tail -1 "$out/memory.txt"; }
+small=$(memory "раз")
+sleep 1
+head -c 67108864 /dev/zero | xclip -selection clipboard -t image/png
+big=$(memory "два")
+echo "память: обычно $small КБ, с большой картинкой $big КБ"
+check "вставка с большой картинкой в буфере" "grep -q 'раздва' $out/field.txt"
+check "большая картинка не съедает память" "[ $((big - small)) -lt 60000 ]"
+check "надиктованное не осталось в буфере" "! xclip -selection clipboard -o 2>/dev/null | grep -q два && ! xclip -selection primary -o 2>/dev/null | grep -q два"
 check "автозапуск" "[ -f $HOME/.config/autostart/voice-input.desktop ]"
 check "без ошибок" "[ ! -s $data/errors.log ]"
 cat "$data/errors.log" 2>/dev/null
@@ -70,7 +85,7 @@ if sudo modprobe uinput && [ -e /dev/uinput ]; then
 	sudo chmod 666 /dev/uinput
 	sudo python3 unix/Linux/keys.py &
 	keys=$!
-	WAYLAND_DISPLAY=check voice-input --type "проверка"
+	WAYLAND_DISPLAY=check dist/check/voice-input --type "проверка"
 	wait $keys
 	check "виртуальная клавиатура для Wayland" "[ $? = 0 ]"
 else

@@ -9,6 +9,7 @@
     <AssemblyName>voice-input</AssemblyName>
     <RootNamespace>VoiceInput</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefineConstants Condition="'$(Checks)' == 'true'">$(DefineConstants);CHECKS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../app/Speech/*.cs" LinkBase="Speech" />

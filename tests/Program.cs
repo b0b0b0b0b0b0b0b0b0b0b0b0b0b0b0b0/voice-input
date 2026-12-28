@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using System.Diagnostics;
 using VoiceInput;
 using VoiceInput.Desktop;
+using VoiceInput.Tests;
 using VoiceInput.Speech;
 using VoiceInput.Views;
 
@@ -45,6 +46,8 @@ static class Program
             foreach (var line in File.ReadLines(file))
                 if (Stammer.Clean(line) is var cleaned && cleaned != line)
                     Console.WriteLine($"- {line}\n+ {cleaned}");
+        if (args.Contains("--live"))
+            Task.Run(() => Live.Run(Check)).GetAwaiter().GetResult();
         if (Option(args, "--shots") is { } shots)
             Render(shots, Option(args, "--voice"));
         if (Option(args, "--speech") is { } speech)
@@ -119,6 +122,24 @@ static class Program
         Check("низ мессенджера", true, Target.Chosen(false, true, window, 770));
         Check("лента мессенджера", false, Target.Chosen(false, true, window, 400));
         Check("низ чужого окна", false, Target.Chosen(false, false, window, 770));
+        var discord = new Place("1.2", "Написать #общий", "(3) #общий | Сервер - Discord");
+        Check("тот же чат", false, discord.Moved(discord with { Title = "• #общий | Сервер - Discord" }, true, "Discord", true, true));
+        Check("другой чат по полю", true, discord.Moved(discord with { Name = "Написать @Вася" }, true, "Discord", false, false));
+        var telegram = new Place("", "", "Вася – (12)");
+        Check("другой чат по заголовку", true, telegram.Moved(telegram with { Title = "Петя – (12)" }, true, "Telegram", false, true));
+        Check("пришло сообщение", false, telegram.Moved(telegram with { Title = "Вася – (13)" }, true, "Telegram", false, true));
+        Check("заголовок сам сменился", false, telegram.Moved(telegram with { Title = "Петя" }, true, "Telegram", false, false));
+        var silent = new Place("", "", "Telegram (5)");
+        Check("заголовок молчит, щёлкнули список", true, silent.Moved(silent, true, "Telegram", false, true));
+        Check("заголовок молчит, никто не щёлкал", false, silent.Moved(silent, true, "Telegram", false, false));
+        var web = new Place("7.1", "Message", "Chat");
+        Check("сайт сменил поле", true, web.Moved(web with { Id = "7.2" }, false, "chrome", true, false));
+        Check("правка в поле", false, web.Moved(web, false, "chrome", true, false));
+        Check("блокнот сменил заголовок", false, new Place("1", "", "Без имени").Moved(new Place("1", "", "*привет"), false, "notepad", true, false));
+        var line = new System.Windows.Rect(400, 700, 500, 40);
+        Check("щелчок в поле", true, Target.Near(line, true, window, new Click(1, 600, 720)));
+        Check("кнопка отправки", true, Target.Near(line, true, window, new Click(1, 950, 720)));
+        Check("список чатов", false, Target.Near(line, true, window, new Click(1, 100, 300)));
         var button = new Native.Rect { Left = 1301, Top = 1270, Right = 1345, Bottom = 1314 };
         Check("плашка над кнопкой", 1260, Pill.Above(button, 960, 1600, 1368));
         Check("кнопка сбоку", 1368, Pill.Above(button, 100, 740, 1368));

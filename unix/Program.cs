@@ -23,8 +23,10 @@ static class Program
             ModelStore.DownloadAsync(Paths.Models, ModelStore.Files, new Progress<double>()).GetAwaiter().GetResult();
             return ModelStore.Ready(Paths.Models) ? 0 : 1;
         }
+#if CHECKS
         if (args is ["--type", var text])
             return Type(text) ? 0 : 1;
+#endif
         if (args is ["--recognize", var file])
         {
             Recognize(file);
@@ -45,6 +47,7 @@ static class Program
         .With(new X11PlatformOptions { WmClass = "voice-input", EnableSessionManagement = false })
         .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true });
 
+#if CHECKS
     static bool Type(string text)
     {
         Build<Application>().SetupWithoutStarting();
@@ -65,6 +68,7 @@ static class Program
         Dispatcher.UIThread.MainLoop(stop.Token);
         return done;
     }
+#endif
 
     static void Recognize(string file)
     {
@@ -84,6 +88,7 @@ static class Program
         Console.WriteLine($"{text}\nзвук {sound.Length / 16000.0:F1} с, работа {clock.Elapsed.TotalSeconds:F1} с");
     }
 
+#if CHECKS
     static async Task<bool> TypeAsync(string text)
     {
         using var desktop = Desktop();
@@ -96,4 +101,5 @@ static class Program
         await Task.Delay(1000);
         return done;
     }
+#endif
 }

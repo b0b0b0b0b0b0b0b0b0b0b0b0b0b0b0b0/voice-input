@@ -36,8 +36,20 @@ open -e "$out/field.txt"
 sleep 3
 pkill UserNotificationCenter
 pkill universalAccessAuthWarn
+open -g -n -W "/Applications/Voice Input.app" --args --type "НЕЛЬЗЯ" &
+sleep 1.5
+open -a TextEdit
+wait $!
+sleep 8
+check "чужая программа через нас не печатает" "! grep -q НЕЛЬЗЯ $out/field.txt"
+kind=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+dotnet publish unix -c Release -r "osx-$kind" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Checks=true -o dist/check/publish --nologo -v q
+tester="$PWD/dist/check/Voice Input.app"
+cp -R "/Applications/Voice Input.app" "$tester"
+cp dist/check/publish/voice-input "$tester/Contents/MacOS/"
+codesign --force -s - "$tester"
 printf 'было до' | pbcopy
-open -g -n -W --stdout "$PWD/$out/type.log" --stderr "$PWD/$out/type.log" "/Applications/Voice Input.app" --args --type "Привет с Мака" &
+open -g -n -W --stdout "$PWD/$out/type.log" --stderr "$PWD/$out/type.log" "$tester" --args --type "Привет с Мака" &
 sleep 1.5
 open -a TextEdit
 wait $!

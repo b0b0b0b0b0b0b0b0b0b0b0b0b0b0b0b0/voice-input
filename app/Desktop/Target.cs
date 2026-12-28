@@ -7,7 +7,7 @@ namespace VoiceInput.Desktop;
 
 enum Obstacle { None, Password, Elevated, Game }
 
-enum InsertResult { Done, WindowChanged, KeysHeld, Failed, Password, FieldLost }
+enum InsertResult { Done, WindowChanged, KeysHeld, Failed, Password, FieldLost, ChatChanged }
 
 readonly record struct InsertReport(InsertResult Result, int Sent);
 
@@ -19,7 +19,8 @@ sealed class Target(nint window, params string[] toEnd)
 
     static readonly string[] Popups = ["Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "#32768"];
 
-    readonly record struct Focus(bool Password, bool Field, bool AtEnd, bool Selected, System.Windows.Rect Place);
+    readonly record struct Focus(bool Password, bool Field, bool AtEnd, bool Selected, System.Windows.Rect Place,
+        string Id, string Name, bool Web);
 
     readonly Touches _touches = new(window);
     readonly string _title = Native.Title(window);
@@ -27,6 +28,10 @@ sealed class Target(nint window, params string[] toEnd)
     bool _toEnd;
     bool _chat;
     System.Windows.Rect _place;
+    Place _source;
+    string _process = "";
+    bool _web, _jumped, _away, _lost;
+    Click? _chosen;
 
     public nint Window => window;
     public bool IsShell => window == 0 || Shell.Contains(Native.ClassName(window));
@@ -53,9 +58,14 @@ sealed class Target(nint window, params string[] toEnd)
         var focus = await FocusAsync();
         _hadField = focus?.Field ?? false;
         _place = focus?.Place ?? System.Windows.Rect.Empty;
-        _chat = toEnd.Contains(ProcessName(), StringComparer.OrdinalIgnoreCase);
+        _process = ProcessName();
+        _source = Now(focus);
+        _web = focus?.Web ?? false;
+        _chat = toEnd.Contains(_process, StringComparer.OrdinalIgnoreCase);
         _toEnd = _chat || focus?.AtEnd == true;
         _touches.Forget();
+        _touches.TakeInside();
+        _touches.TakeJumped();
         return focus?.Password == true ? Obstacle.Password : Obstacle.None;
     }
 
@@ -86,9 +96,54 @@ sealed class Target(nint window, params string[] toEnd)
         }
     }
 
-    public void Watch() => _touches.Poll();
+    public void Watch()
+    {
+        _touches.Poll();
+        if (_touches.TakeJumped())
+            (_jumped, _chosen) = (true, null);
+        if (_touches.TakeInside() is not { } click)
+            return;
+        Native.GetWindowRect(window, out var rect);
+        if (Near(_place, _chat, rect, click))
+            (_away, _chosen) = (false, click);
+        else
+            (_away, _jumped, _chosen) = (_away || _chat || (_web && Sane(_place)), true, null);
+    }
 
-    public Click? TakeClickElsewhere() =>
+    static bool Sane(System.Windows.Rect place) => !place.IsEmpty && place is { Width: >= 100, Height: >= 15 };
+
+    internal static bool Near(System.Windows.Rect place, bool chat, Native.Rect rect, Click click)
+    {
+        if (!Sane(place))
+            return !chat || Chosen(false, true, rect, click.Y);
+        return click.X >= place.Left - 60 && click.X <= place.Right + 160 && click.Y >= place.Top - 80 && click.Y <= place.Bottom + 80;
+    }
+
+    Place Now(Focus? focus) => new(focus?.Id ?? "", focus?.Name ?? "", Native.Title(window));
+
+    bool Changed(Focus? focus)
+    {
+        Watch();
+        _lost = _source.Moved(Now(focus), _chat, _process, _jumped, _away);
+        if (_lost)
+            return true;
+        (_jumped, _away, _chosen) = (false, false, null);
+        if (focus is { Field: true } known)
+            (_place, _source) = (known.Place, Now(focus));
+        else
+            _source = _source with { Title = Native.Title(window) };
+        return false;
+    }
+
+    public Click? TakeClickElsewhere()
+    {
+        if (!_lost || _chosen is not { } chosen)
+            return ClickElsewhere();
+        _chosen = null;
+        return chosen;
+    }
+
+    Click? ClickElsewhere() =>
         _touches.TakeElsewhere() is { } click && click.Window != 0 && !IsOurs(click.Window)
             && !Shell.Contains(Native.ClassName(click.Window)) ? click : null;
 
@@ -108,6 +163,8 @@ sealed class Target(nint window, params string[] toEnd)
         var away = front != window;
         if (away && (IsShell || !CanLeave(front)))
             return new(InsertResult.WindowChanged, 0);
+        if (away && _lost)
+            return new(InsertResult.ChatChanged, 0);
         using var cover = away && CanRestore(front) ? new Cover(front, pill) : null;
         if (away && !await ActivateAsync())
             return new(InsertResult.WindowChanged, 0);
@@ -172,7 +229,8 @@ sealed class Target(nint window, params string[] toEnd)
                 var field = element.ControlType == ControlType.Edit
                     || (element.ControlType == ControlType.Document && element.FrameworkId != "Chrome");
                 var (atEnd, selected) = field && !element.IsPassword ? Caret(focused) : default;
-                return new Focus(element.IsPassword, field, atEnd, selected, element.BoundingRectangle);
+                return new Focus(element.IsPassword, field, atEnd, selected, element.BoundingRectangle,
+                    string.Join('.', focused.GetRuntimeId() ?? []), field ? element.Name ?? "" : "", element.FrameworkId == "Chrome");
             }
             catch (Exception error) when (error is ElementNotAvailableException or COMException
                 or InvalidOperationException or TimeoutException or UnauthorizedAccessException or ArgumentException)
@@ -207,13 +265,13 @@ sealed class Target(nint window, params string[] toEnd)
     {
         if (Native.GetForegroundWindow() != window || IsShell)
             return new(InsertResult.WindowChanged, 0);
-        for (_touches.Poll(); _touches.Busy; _touches.Poll())
+        for (Watch(); _touches.Busy; Watch())
             await Task.Delay(50);
         var focus = await FocusAsync();
         for (var i = 0; i < 15 && _toEnd && _touches.Moved && focus is { Selected: true, Password: false }; i++)
         {
             await Task.Delay(400);
-            _touches.Poll();
+            Watch();
             focus = await FocusAsync();
         }
         if (Native.GetForegroundWindow() != window)
@@ -227,12 +285,21 @@ sealed class Target(nint window, params string[] toEnd)
         }
         if (_hadField && focus is { Field: false })
             return new(InsertResult.FieldLost, 0);
+        var held = false;
         for (var i = 0; ModifierHeld(); i++)
         {
             if (i == 150)
                 return new(InsertResult.KeysHeld, 0);
+            held = true;
+            Watch();
             await Task.Delay(20);
         }
+        if (held)
+            focus = await FocusAsync();
+        if (focus?.Password == true)
+            return new(InsertResult.Password, 0);
+        if (Changed(focus))
+            return new(InsertResult.ChatChanged, 0);
         text = text.Replace("\r\n", "\n");
         if (_toEnd && _touches.Moved)
         {
@@ -257,7 +324,9 @@ sealed class Target(nint window, params string[] toEnd)
         if (enter && SameTitle && Native.GetForegroundWindow() == window)
         {
             await Task.Delay(80);
-            Send([Key(0x0D, false), Key(0x0D, true)]);
+            var last = await FocusAsync();
+            if (SameTitle && Native.GetForegroundWindow() == window && !Changed(last))
+                Send([Key(0x0D, false), Key(0x0D, true)]);
         }
         _touches.Forget();
         return new(InsertResult.Done, text.Length);

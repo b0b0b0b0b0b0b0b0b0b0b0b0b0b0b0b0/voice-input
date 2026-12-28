@@ -1,0 +1,31 @@
+using System.Text.RegularExpressions;
+
+namespace VoiceInput.Desktop;
+
+readonly partial record struct Place(string Id, string Name, string Title)
+{
+    [GeneratedRegex(@"^[\s•●*]*(?:\(\d+\+?\)[\s•●*]*)?|\s*[–—-]?\s*\(\d+\+?\)\s*$")]
+    private static partial Regex Counter();
+
+    [GeneratedRegex(@"[\p{L}\d]+")]
+    private static partial Regex Words();
+
+    static string Plain(string title) => Counter().Replace(title, "").Trim();
+
+    internal static bool Telling(string title, string process) =>
+        Words().Matches(Plain(title)).Any(word => !process.Contains(word.Value, StringComparison.OrdinalIgnoreCase)
+            && !word.Value.Equals("desktop", StringComparison.OrdinalIgnoreCase));
+
+    public bool Moved(Place now, bool chat, string process, bool jumped, bool away)
+    {
+        if (Name.Length > 0 && now.Name.Length > 0 && Name != now.Name)
+            return true;
+        if (!jumped && !away)
+            return false;
+        if (chat && Plain(Title) != Plain(now.Title))
+            return true;
+        if (chat && Telling(now.Title, process))
+            return false;
+        return away || (Id.Length > 0 && now.Id.Length > 0 && Id != now.Id);
+    }
+}
