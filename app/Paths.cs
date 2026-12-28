@@ -11,7 +11,8 @@ static class Paths
     public static readonly string Root =
         Environment.GetEnvironmentVariable("VOICE_INPUT_HOME")
         ?? (Portable ? Beside : null)
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "voice-input");
+        ?? Path.Combine(Environment.GetFolderPath(
+            OperatingSystem.IsWindows() ? Environment.SpecialFolder.UserProfile : Environment.SpecialFolder.LocalApplicationData), "voice-input");
 
     internal static bool IsPortable(string program, bool hasData) =>
         hasData || Path.GetFileName(program).Contains("portable", StringComparison.OrdinalIgnoreCase);

@@ -80,7 +80,7 @@ jobs:
           $portable.Kill()
       - name: Выпуск
         run: |
-          $version = ([xml](Get-Content app/VoiceInput.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ }
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version | Where-Object { $_ }
           $tag = "v$version"
           $known = gh release list --limit 200 --json tagName --jq '.[].tagName'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

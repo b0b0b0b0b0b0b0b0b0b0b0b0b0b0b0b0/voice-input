@@ -1,0 +1,384 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using VoiceInput.Desktop;
+using VoiceInput.Speech;
+using VoiceInput.Views;
+
+namespace VoiceInput;
+
+sealed class Controller : IDisposable
+{
+    enum State { Idle, Loading, Listening, Finishing, Holding }
+
+    const double IdleMinutes = 10, SilenceSeconds = 90;
+
+    readonly Settings _settings = Settings.Load();
+    readonly IDesktop _desktop;
+    readonly FloatingButton _button;
+    readonly Pill _pill;
+    readonly Pulse _pulse;
+    readonly TrayIcon _tray = new();
+    readonly WindowIcon _idle, _busy;
+    readonly DispatcherTimer _meter = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    readonly DispatcherTimer _sleep = new() { Interval = TimeSpan.FromMinutes(1) };
+    readonly Lock _modelLock = new();
+    readonly Control _done, _cancel, _again, _close;
+    SpeechModel? _model;
+    Dictation? _dictation;
+    State _state;
+    DateTime _used = DateTime.Now, _next;
+    Task _flush = Task.CompletedTask;
+    string _ready = "", _draft = "", _said = "", _last = "", _trouble = "";
+    int _notice;
+
+    public Controller(IDesktop desktop, Action exit)
+    {
+        _desktop = desktop;
+        _button = new FloatingButton(desktop);
+        _pill = new Pill(desktop);
+        _pulse = new Pulse(desktop);
+        _done = Look.Button("Готово", Look.Green, Toggle);
+        _cancel = Look.Button("Отмена", Look.Plain, () => Run(CancelAsync));
+        _again = Look.Button("Вставить", Look.Green, () => Run(InsertHeldAsync));
+        _close = Look.Button("Закрыть", Look.Plain, Close);
+        _idle = new WindowIcon(Look.Picture("idle.png"));
+        _busy = new WindowIcon(Look.Picture("listening.png"));
+        _button.Pressed += Toggle;
+        _button.Dropped += at =>
+        {
+            (_settings.ButtonX, _settings.ButtonY) = (at.X, at.Y);
+            _settings.Save();
+        };
+        _meter.Tick += (_, _) => Meter();
+        _sleep.Tick += (_, _) => Unload();
+        _sleep.Start();
+        MakeTray(exit);
+        _settings.Save();
+        _desktop.SetAutostart(_settings.Autostart);
+        _desktop.Start();
+        if (_settings.ShowButton)
+        {
+            _button.Show();
+            _button.Place(_settings.ButtonX, _settings.ButtonY);
+        }
+        if (!ModelStore.Ready(Paths.Models))
+            AskModel();
+    }
+
+    void MakeTray(Action exit)
+    {
+        var menu = new NativeMenu();
+        Add($"Начать или закончить диктовку ({_desktop.HotkeyName})", Toggle);
+        Add("Где кнопка", Reveal);
+        Add("Вернуть последний текст", Restore);
+        menu.Add(new NativeMenuItemSeparator());
+        Switch("Показывать кнопку", () => _settings.ShowButton, on =>
+        {
+            _settings.ShowButton = on;
+            if (on)
+            {
+                _button.Show();
+                _button.Place(_settings.ButtonX, _settings.ButtonY);
+            }
+            else
+                _button.Hide();
+        });
+        Switch("Запускать вместе с системой", () => _settings.Autostart, on =>
+        {
+            _settings.Autostart = on;
+            _desktop.SetAutostart(on);
+        });
+        Add("Открыть словарь", () =>
+        {
+            WordFixer.Load();
+            _desktop.Open(Paths.Dictionary);
+        });
+        menu.Add(new NativeMenuItemSeparator());
+        Add("Выход", exit);
+        _tray.Icon = _idle;
+        _tray.ToolTipText = "Голосовой ввод";
+        _tray.Menu = menu;
+        _tray.Clicked += (_, _) => Reveal();
+        _tray.IsVisible = true;
+
+        void Add(string name, Action action)
+        {
+            var item = new NativeMenuItem(name);
+            item.Click += (_, _) => action();
+            menu.Add(item);
+        }
+
+        void Switch(string name, Func<bool> get, Action<bool> set)
+        {
+            var item = new NativeMenuItem(name) { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = get() };
+            item.Click += (_, _) =>
+            {
+                set(!get());
+                item.IsChecked = get();
+                _settings.Save();
+            };
+            menu.Add(item);
+        }
+    }
+
+    public void Toggle()
+    {
+        if (_state is State.Idle or State.Holding)
+            Start();
+        else if (_state == State.Listening)
+            Run(() => FinishAsync(""));
+    }
+
+    public void Reveal()
+    {
+        if (_button.IsVisible)
+            _pulse.Around(_button.Bounds2);
+        else
+            Notice("Кнопка спрятана. Включить её можно в меню дракончика");
+    }
+
+    async void Run(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception error)
+        {
+            Log.Write(error);
+            Stopped();
+            Hold("Что-то сломалось, подробности в файле errors.log");
+        }
+    }
+
+    void Show(string status, bool listening, params Control[] buttons)
+    {
+        _pill.Set(status, _ready, _draft, listening, buttons);
+        _pill.ShowBy(_button.Bounds2);
+    }
+
+    void AskModel()
+    {
+        _state = State.Loading;
+        var size = ModelStore.Files.Sum(file => file.Size) / 1_000_000;
+        Show($"Для распознавания речи нужна модель GigaAM, {size} МБ. Скачать её с Hugging Face?", false,
+            Look.Button("Скачать", Look.Green, () => Run(LoadAsync)), Look.Button("Не сейчас", Look.Plain, Close));
+    }
+
+    async Task LoadAsync()
+    {
+        Show("Скачиваю модель", false);
+        try
+        {
+            await ModelStore.DownloadAsync(Paths.Models, ModelStore.Files, new Progress<double>(share =>
+            {
+                if (_state == State.Loading)
+                    Show($"Скачиваю модель, {share:P0}", false);
+            }));
+            Notice($"Готово. Щёлкни в поле, нажми {_desktop.HotkeyName} или кнопку на экране и говори", 10);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or HttpRequestException or OperationCanceledException)
+        {
+            Log.Write(error);
+            Notice("Модель не скачалась. Проверь интернет и нажми кнопку ещё раз, продолжу с того же места", 10);
+        }
+    }
+
+    SpeechModel Model()
+    {
+        lock (_modelLock)
+            return _model ??= new SpeechModel(Paths.Models);
+    }
+
+    void Unload()
+    {
+        if (_state != State.Idle || _model is null || (DateTime.Now - _used).TotalMinutes < IdleMinutes)
+            return;
+        lock (_modelLock)
+        {
+            _model.Dispose();
+            _model = null;
+        }
+        GC.Collect();
+    }
+
+    void Start()
+    {
+        if (!ModelStore.Ready(Paths.Models))
+        {
+            AskModel();
+            return;
+        }
+        _notice++;
+        _trouble = "";
+        _pill.Wave.Reset();
+        try
+        {
+            _desktop.Begin();
+            Dictation? mine = null;
+            mine = new Dictation(Model, WordFixer.Load(), update => Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(_dictation, mine))
+                    return;
+                _ready = Transcriber.Join(_ready, update.Ready);
+                _draft = update.Draft;
+                if (_state == State.Listening)
+                    Show(_trouble, true, _done, _cancel);
+            }), true);
+            _dictation = mine;
+        }
+        catch (Exception error)
+        {
+            Log.Write(error);
+            Notice("Микрофон не открылся. Проверь, что он подключён и включён");
+            return;
+        }
+        _state = State.Listening;
+        _button.SetListening(true);
+        _tray.Icon = _busy;
+        Show("", true, _done, _cancel);
+        _meter.Start();
+    }
+
+    void Meter()
+    {
+        if (_state != State.Listening || _dictation is null)
+            return;
+        var level = _dictation.TakeLevel();
+        if (level >= 0)
+            _pill.Wave.Push(level);
+        if (_dictation.Error is not null)
+            Run(() => FinishAsync("Распознавание сломалось, подробности в файле errors.log"));
+        else if (_dictation.Broken)
+            Run(() => FinishAsync("Микрофон отключился"));
+        else if (_dictation.SilentSeconds > SilenceSeconds)
+            Run(() => FinishAsync("Долго было тихо, я выключил микрофон"));
+        else if (_ready.Length > 0 && _flush.IsCompleted && DateTime.Now >= _next)
+            Run(() => _flush = FlushAsync());
+    }
+
+    async Task<bool> FlushAsync()
+    {
+        var text = _ready;
+        _ready = "";
+        var done = await _desktop.InsertAsync(text + " ");
+        if (done)
+            _said = Transcriber.Join(_said, text);
+        else
+        {
+            _ready = Transcriber.Join(text, _ready);
+            _next = DateTime.Now.AddSeconds(3);
+        }
+        _trouble = done ? "" : "Не получается вставить текст, он останется здесь";
+        if (_state == State.Listening)
+            Show(_trouble, true, _done, _cancel);
+        return done;
+    }
+
+    void Stopped()
+    {
+        _meter.Stop();
+        _button.SetListening(false);
+        _tray.Icon = _idle;
+        _used = DateTime.Now;
+    }
+
+    async Task FinishAsync(string reason)
+    {
+        _state = State.Finishing;
+        Stopped();
+        Show("Дописываю", false);
+        var dictation = _dictation!;
+        await dictation.FinishAsync();
+        await _flush;
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        _dictation = null;
+        _draft = "";
+        if (_ready.Length > 0 && !await FlushAsync())
+        {
+            Hold("Не получилось вставить. Щёлкни в поле и нажми «Вставить»");
+            return;
+        }
+        Close();
+        if (reason.Length > 0)
+            Notice(reason);
+    }
+
+    async Task InsertHeldAsync()
+    {
+        if (_state != State.Holding)
+            return;
+        _state = State.Finishing;
+        _desktop.Begin();
+        if (_ready.Length == 0 || await FlushAsync())
+            Close();
+        else
+            Hold("Не получилось вставить, подробности в файле errors.log");
+    }
+
+    async Task CancelAsync()
+    {
+        if (_state != State.Listening)
+            return;
+        _state = State.Finishing;
+        Stopped();
+        var dictation = _dictation;
+        _dictation = null;
+        if (dictation is not null)
+            await dictation.CancelAsync();
+        await _flush;
+        _ready = Transcriber.Join(_ready, _draft);
+        Close();
+    }
+
+    void Hold(string reason)
+    {
+        _state = State.Holding;
+        Show(reason, false, _again, _close);
+    }
+
+    void Restore()
+    {
+        if (_state != State.Idle)
+            return;
+        if (_last.Length == 0)
+        {
+            Notice("Возвращать пока нечего");
+            return;
+        }
+        _notice++;
+        _ready = _last;
+        Hold("Последний текст. Щёлкни в поле и нажми «Вставить»");
+    }
+
+    void Close()
+    {
+        _notice++;
+        var text = Transcriber.Join(_said, _ready);
+        if (text.Length > 0)
+            _last = text;
+        _said = _ready = _draft = "";
+        _state = State.Idle;
+        _pill.Hide();
+        _desktop.End();
+    }
+
+    async void Notice(string text, int seconds = 4)
+    {
+        _state = State.Idle;
+        Show(text, false, _close);
+        var mine = ++_notice;
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        if (mine == _notice)
+            _pill.Hide();
+    }
+
+    public void Dispose()
+    {
+        _meter.Stop();
+        _tray.Dispose();
+        _desktop.Dispose();
+    }
+}

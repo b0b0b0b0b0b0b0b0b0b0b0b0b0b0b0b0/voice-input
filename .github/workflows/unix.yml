@@ -1,0 +1,32 @@
+name: Ubuntu и Mac
+
+on:
+  push:
+    branches: [unix]
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Пакет
+        run: bash unix/Linux/pack.sh && ls -l dist/voice-input.deb
+      - name: Проверка вживую
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q xvfb openbox pulseaudio espeak-ng python3-tk imagemagick xclip dbus-x11 >/dev/null
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' bash unix/Linux/check.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ubuntu
+          path: |
+            dist/voice-input.deb
+            dist/shots

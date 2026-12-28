@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Голосовой ввод
+Name[en]=Voice Input
+Comment=Диктовка в любое поле
+Exec=voice-input
+Icon=voice-input
+Categories=Utility;Accessibility;
+StartupWMClass=voice-input
