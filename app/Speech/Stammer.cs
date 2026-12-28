@@ -66,7 +66,7 @@ static partial class Stammer
         var (first, next) = (words[at - 1], words[at]);
         if (first.Plain == next.Plain)
             return Small.Contains(next.Plain) ? next.Close || next.Before == ", " ? 1 : 0
-                : next.Close && !Doubled.Contains(next.Plain) && !char.IsDigit(next.Plain[0]) && next.Plain[^1] is not ('о' or 'е') ? 1 : 0;
+                : next.Close && !Doubled.Contains(next.Plain) && !char.IsDigit(next.Plain[0]) && (next.Plain[^1] is not ('о' or 'е') || next.Plain.Length > 6 && next.Plain[^2..] is ("ые" or "ие")) ? 1 : 0;
         return next.Close && Corrected(first.Plain, next.Plain) ? 1 : 0;
     }
 
