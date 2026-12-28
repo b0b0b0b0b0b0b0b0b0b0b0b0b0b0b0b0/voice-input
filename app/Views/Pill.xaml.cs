@@ -41,7 +41,7 @@ public partial class Pill : Window
         DataObject.AddPastingHandler(Editor, (_, paste) => paste.FormatToApply = DataFormats.UnicodeText);
         Deactivated += (_, _) => Native.SetNoActivate(_handle, true);
         SizeChanged += (_, _) => Place();
-        _body = new Drag(Body, () => _handle);
+        _body = new Drag(Body, () => _handle, _ => !Editor.IsMouseOver && !Buttons.IsMouseOver);
         _body.Moved += Stay;
         _text = new Drag(Editor, () => _handle, press => !IsActive && !OnScrollBar(press.OriginalSource));
         _text.Moved += Stay;

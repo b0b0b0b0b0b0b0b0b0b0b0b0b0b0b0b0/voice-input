@@ -20,7 +20,7 @@ sealed class Target(nint window, params string[] toEnd)
     static readonly string[] Popups = ["Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "#32768"];
 
     readonly record struct Focus(bool Password, bool Field, bool AtEnd, bool Selected, System.Windows.Rect Place,
-        string Id, string Name, bool Web);
+        string Id, string Name, bool Web, bool Empty);
 
     readonly Touches _touches = new(window);
     readonly string _title = Native.Title(window);
@@ -30,7 +30,7 @@ sealed class Target(nint window, params string[] toEnd)
     System.Windows.Rect _place;
     Place _source;
     string _process = "";
-    bool _web, _jumped, _away, _lost, _told;
+    bool _web, _jumped, _away, _lost, _told, _filled;
     Click? _chosen;
 
     public nint Window => window;
@@ -66,6 +66,8 @@ sealed class Target(nint window, params string[] toEnd)
         _touches.Forget();
         _touches.TakeInside();
         _touches.TakeJumped();
+        _touches.TakeEntered();
+        _touches.Settle();
         return focus?.Password == true ? Obstacle.Password : Obstacle.None;
     }
 
@@ -110,6 +112,23 @@ sealed class Target(nint window, params string[] toEnd)
             (_away, _jumped, _chosen) = (_away || _chat || (_web && Sane(_place)), true, null);
     }
 
+    public async Task<bool> EmptiedAsync()
+    {
+        Watch();
+        var emptied = _touches.TakeEntered();
+        if (!emptied && _filled && Native.GetForegroundWindow() == window)
+            emptied = await FocusAsync() is { Field: true, Empty: true };
+        _filled &= !emptied;
+        return emptied;
+    }
+
+    async Task NoteAsync()
+    {
+        await Task.Delay(250);
+        if (Native.GetForegroundWindow() == window && await FocusAsync() is { Field: true, Empty: false })
+            _filled = true;
+    }
+
     static bool Sane(System.Windows.Rect place) => !place.IsEmpty && place is { Width: >= 100, Height: >= 15 };
 
     internal static bool Near(System.Windows.Rect place, bool chat, Native.Rect rect, Click click)
@@ -125,12 +144,14 @@ sealed class Target(nint window, params string[] toEnd)
     {
         Watch();
         var now = Now(focus);
-        var differs = _source.Differs(now, _chat);
-        _lost = _source.Moved(now, _chat, _process, _jumped, _away) && (differs || !_told || focus is null);
+        var titled = _chat || Place.App(_web, _process);
+        var differs = _source.Differs(now, titled);
+        _lost = _source.Moved(now, titled, _process, _jumped, _away, _touches.Acted) && (differs || !_told || focus is null);
         _told |= _lost && differs;
         if (_lost)
             return true;
         (_jumped, _away, _chosen) = (false, false, null);
+        _touches.Settle();
         if (focus is { Field: true } known)
             (_place, _source) = (known.Place, Now(focus));
         else
@@ -207,6 +228,10 @@ sealed class Target(nint window, params string[] toEnd)
         }
     }
 
+    static bool Blank(AutomationElement element) =>
+        element.TryGetCurrentPattern(TextPattern.Pattern, out var found) && found is TextPattern pattern
+        && string.IsNullOrWhiteSpace(pattern.DocumentRange.GetText(64).Trim('\u200B', '\uFEFF'));
+
     internal static (bool AtEnd, bool Selected) Caret(AutomationElement element)
     {
         if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var found) || found is not TextPattern pattern)
@@ -233,7 +258,8 @@ sealed class Target(nint window, params string[] toEnd)
                     || (element.ControlType == ControlType.Document && element.FrameworkId != "Chrome");
                 var (atEnd, selected) = field && !element.IsPassword ? Caret(focused) : default;
                 return new Focus(element.IsPassword, field, atEnd, selected, element.BoundingRectangle,
-                    string.Join('.', focused.GetRuntimeId() ?? []), field ? element.Name ?? "" : "", element.FrameworkId == "Chrome");
+                    string.Join('.', focused.GetRuntimeId() ?? []), field ? element.Name ?? "" : "", element.FrameworkId == "Chrome",
+                    field && !element.IsPassword && Blank(focused));
             }
             catch (Exception error) when (error is ElementNotAvailableException or COMException
                 or InvalidOperationException or TimeoutException or UnauthorizedAccessException or ArgumentException)
@@ -332,6 +358,7 @@ sealed class Target(nint window, params string[] toEnd)
                 Send([Key(0x0D, false), Key(0x0D, true)]);
         }
         _touches.Forget();
+        _ = NoteAsync();
         return new(InsertResult.Done, text.Length);
     }
 

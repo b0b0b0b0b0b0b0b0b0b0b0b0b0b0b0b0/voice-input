@@ -10,6 +10,11 @@ readonly partial record struct Place(string Id, string Name, string Title)
     [GeneratedRegex(@"[\p{L}\d]+")]
     private static partial Regex Words();
 
+    static readonly string[] Browsers =
+        ["chrome", "msedge", "firefox", "browser", "opera", "brave", "vivaldi", "arc", "zen", "thorium", "chromium", "waterfox", "librewolf"];
+
+    internal static bool App(bool web, string process) => web && !Browsers.Contains(process, StringComparer.OrdinalIgnoreCase);
+
     static string Plain(string title) => Counter().Replace(title, "").Trim();
 
     internal static bool Telling(string title, string process) =>
@@ -21,10 +26,10 @@ readonly partial record struct Place(string Id, string Name, string Title)
         || (chat && Plain(Title) != Plain(now.Title))
         || (Id.Length > 0 && now.Id.Length > 0 && Id != now.Id);
 
-    public bool Moved(Place now, bool chat, string process, bool jumped, bool away)
+    public bool Moved(Place now, bool chat, string process, bool jumped, bool away, bool acted)
     {
         if (Name.Length > 0 && now.Name.Length > 0 && Name != now.Name)
-            return true;
+            return acted || jumped || away;
         if (!jumped && !away)
             return false;
         if (chat && Plain(Title) != Plain(now.Title))

@@ -41,7 +41,7 @@
                          CaretBrush="#F2F2F2" SelectionBrush="#3FB464" FontSize="18" MaxHeight="230" Margin="-5,0,-5,10"
                          VerticalScrollBarVisibility="Auto" IsUndoEnabled="False" SpellCheck.IsEnabled="False" />
             <DockPanel LastChildFill="True">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <StackPanel x:Name="Buttons" DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="Copy" Content="Скопировать" />
                     <Button x:Name="Insert" Content="Вставить" />
                     <Button x:Name="Done" Content="Готово" Background="#28804A" />

@@ -354,7 +354,9 @@ sealed partial class Controller : IDisposable
         var enter = false;
         if (_settings.SendCommand)
             (text, enter) = TakeSend(text);
-        var full = Lead(text);
+        var full = await LeadAsync(text);
+        if (full.Length == 0 && !enter)
+            return;
         var report = new InsertReport(InsertResult.Failed, 0);
         var away = Native.GetForegroundWindow() != _target.Window;
         try
@@ -373,7 +375,17 @@ sealed partial class Controller : IDisposable
                 report.Result == InsertResult.Done ? "" : Explain(report.Result));
     }
 
-    string Lead(string text) => _torn ? text : Transcriber.Lead(text, _fresh);
+    async Task<string> LeadAsync(string text)
+    {
+        await RenewAsync();
+        return _torn ? text : Transcriber.Lead(text, _fresh);
+    }
+
+    async Task RenewAsync()
+    {
+        if (!_fresh && await _target.EmptiedAsync())
+            (_fresh, _torn) = (true, false);
+    }
 
     void Wrote(string full, int sent, bool enter)
     {
@@ -453,6 +465,7 @@ sealed partial class Controller : IDisposable
         var text = _pill.Text;
         if (text.Length > 0 && text.All(char.IsPunctuation))
         {
+            await RenewAsync();
             if (!_fresh && _obstacle == Obstacle.None)
                 Wrote(text, (await _target.ReturnAndInsertAsync(text + " ", false, _pill.Handle)).Sent, false);
             _pill.Clear();
@@ -512,7 +525,7 @@ sealed partial class Controller : IDisposable
         var enter = false;
         if (_settings.SendCommand)
             (text, enter) = TakeSend(text);
-        var full = Lead(text);
+        var full = await LeadAsync(text);
         if (full.Length > 0 && !enter)
             full += " ";
         var report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);

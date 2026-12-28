@@ -16,7 +16,9 @@ sealed class Touches(nint window)
     DateTime _any;
     Click? _elsewhere;
     Click? _inside;
-    bool _jumped;
+    bool _jumped, _entered;
+
+    public bool Acted { get; private set; }
 
     public bool Moved { get; private set; }
     public bool Calmed => DateTime.Now - _any >= Calm;
@@ -27,13 +29,19 @@ sealed class Touches(nint window)
         var command = Native.GetAsyncKeyState(0x11) < 0 || Native.GetAsyncKeyState(0x12) < 0;
         var pressed = false;
         if (command && Native.GetAsyncKeyState(0x09) < 0)
-            _jumped = true;
+            _jumped = Acted = true;
         if (command || Native.GetAsyncKeyState(0x02) < 0 || Native.GetAsyncKeyState(0x5B) < 0)
             _any = DateTime.Now;
+        if ((Native.GetAsyncKeyState(0x0D) & 0x8001) != 0)
+        {
+            _any = DateTime.Now;
+            _entered |= Native.GetForegroundWindow() == window;
+        }
         foreach (var key in Typing)
             if ((Native.GetAsyncKeyState(key) & 0x8001) != 0)
             {
                 _any = DateTime.Now;
+                Acted |= command && Jumps.Contains(key);
                 _jumped |= command && Jumps.Contains(key) && Native.GetForegroundWindow() == window;
                 pressed |= key == 0x01 ? OverWindow() : !command || Editing.Contains(key);
             }
@@ -64,10 +72,21 @@ sealed class Touches(nint window)
         return jumped;
     }
 
+    public void Settle() => Acted = false;
+
+    public bool TakeEntered()
+    {
+        var entered = _entered;
+        _entered = false;
+        return entered;
+    }
+
     bool OverWindow()
     {
         Native.GetCursorPos(out var point);
         var under = Native.GetAncestor(Native.WindowFromPoint(point), 2);
+        Native.GetWindowThreadProcessId(under, out var owner);
+        Acted |= owner != Environment.ProcessId;
         if (under == window)
         {
             _inside = new Click(under, point.X, point.Y);
@@ -83,6 +102,7 @@ sealed class Touches(nint window)
             OverWindow();
         foreach (var key in Typing)
             Native.GetAsyncKeyState(key);
+        Native.GetAsyncKeyState(0x0D);
         Moved = false;
     }
 }

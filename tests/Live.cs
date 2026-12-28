@@ -12,6 +12,9 @@ static class Live
     static extern void mouse_event(uint flags, int x, int y, uint data, nint extra);
 
     [DllImport("user32.dll")]
+    static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
+
+    [DllImport("user32.dll")]
     static extern bool SetCursorPos(int x, int y);
 
     public static void Run(Action<string, object, object> check)
@@ -60,6 +63,12 @@ static class Live
         check("щелчок по тексту включает правку", true, pill.Dispatcher.Invoke(() => pill.IsActive));
         await PullAsync(stood.Left + stood.Width / 3, stood.Top + (int)(stood.Height * 0.4), 90, 0);
         check("при правке мышь выделяет, а не тащит", (stood.Left, stood.Top), (Rect().Left, Rect().Top));
+        check("слова выделились", true, pill.Dispatcher.Invoke(() => !pill.Editor.Selection.IsEmpty));
+        var done = 0;
+        pill.DoneClicked += () => done++;
+        var spot = pill.Dispatcher.Invoke(() => pill.Done.PointToScreen(new System.Windows.Point(20, 10)));
+        await PullAsync((int)spot.X, (int)spot.Y, 0, 0);
+        check("кнопка «Готово» нажимается", 1, done);
         pill.Dispatcher.Invoke(pill.Close);
         pill.Dispatcher.InvokeShutdown();
         thread.Join();
@@ -104,7 +113,13 @@ static class Live
             toSecond = new Button { Bounds = new(10, 80, 150, 40), Text = "Б" };
             toFirst.Click += (_, _) => Show(first, second);
             toSecond.Click += (_, _) => Show(second, first);
-            first.KeyDown += (_, press) => sent += press.KeyCode == Keys.Enter ? 1 : 0;
+            first.KeyDown += (_, press) =>
+            {
+                if (press.KeyCode != Keys.Enter)
+                    return;
+                sent++;
+                first.Clear();
+            };
             second.KeyDown += (_, press) => sent += press.KeyCode == Keys.Enter ? 1 : 0;
             form.Controls.AddRange(shared ? [first, toFirst, toSecond] : [first, second, toFirst, toSecond]);
             form.Shown += (_, _) =>
@@ -151,6 +166,19 @@ static class Live
             check($"{kind}: вернулся и дописал", InsertResult.Done, (await target.InsertAsync(" три", false)).Result);
             check($"{kind}: всё в своём чате", "раз два три", await ArrivedAsync(first, "раз два три"));
             check($"{kind}: второй чат так и пуст", "", Text(second));
+            check($"{kind}: поле ещё с текстом", false, await target.EmptiedAsync());
+            keybd_event(0x0D, 0x1C, 0, 0);
+            await Task.Delay(30);
+            keybd_event(0x0D, 0x1C, 2, 0);
+            await WatchAsync(target);
+            check($"{kind}: отправленное ушло", "", Text(first));
+            check($"{kind}: Enter замечен, точка не нужна", true, await target.EmptiedAsync());
+            check($"{kind}: замечен один раз", false, await target.EmptiedAsync());
+            await target.InsertAsync("четыре", false);
+            await Task.Delay(1200);
+            check($"{kind}: новый текст на месте", false, await target.EmptiedAsync());
+            form.Invoke(first.Clear);
+            check($"{kind}: отправка мышкой замечена", true, await target.EmptiedAsync());
         }
         form.Invoke(form.Close);
         thread.Join();
