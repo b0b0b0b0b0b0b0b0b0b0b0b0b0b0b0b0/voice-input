@@ -5,31 +5,15 @@ namespace VoiceInput.Speech;
 
 sealed class WordFixer
 {
-    public const string Starter = """
-        # Слева то, как надо писать. Справа то, что слышит программа, через запятую.
-        # Звёздочка в конце слова значит «с любым окончанием».
-        # Сохрани файл, и новые слова заработают со следующей диктовки.
-
-        Modrinth = модринт*, мадринт*, модрин, модрит, modrint
-        CurseForge = кёрсфордж*, керсфордж*, курсфордж*, курс фордж*, кёрс фордж*, керс фордж*, curse forge
-        SourceForge = сорсфордж*, сорс фордж*, sourceworth, sourcewash
-        NeoForge = неофордж*, неофорж*, неофорге, неофорш, нео фордж*, нео форж*, neo forge
-        не NeoForge = неупорш
-        мод с Modrinth = мод с modern
-        Forge = фордж
-        Fabric = фабрик, фебрик, фэбрик
-        BM Launcher = бм лаунчер*, би эм лаунчер*
-        Minecraft = майнкрафт
-        Discord = дискорд
-        Telegram = телеграм, телеграмм
-        GitHub = гитхаб*, гит хаб*
-        OBS = обс, абс, авс
-        RTX 4060 Ti = rtx 4060 ti, rtx 4060 т, rtx 4060 t, rtx 40 60 ti
-        RTX 4060 = rtx 40 60
-        инпут = вымбут*, вымбуд*, импут*
-        датапак = дата пак, датапок
-        ресурспак = ресурс пак
-        """;
+    public static string Starter
+    {
+        get
+        {
+            using var stream = typeof(WordFixer).Assembly.GetManifestResourceStream("dictionary.txt")!;
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+    }
 
     readonly List<(Regex Heard, string Written)> _rules = [];
 

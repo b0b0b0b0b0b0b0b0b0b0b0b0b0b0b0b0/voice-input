@@ -12,7 +12,7 @@ static class Native
     public const int NoActivateStyle = 0x08000000;
     public const int ToolWindowStyle = 0x00000080;
     public const uint NoSize = 1, NoMove = 2, NoZOrder = 4, NoActivate = 0x10;
-    public static readonly nint Topmost = -1;
+    public static readonly nint Topmost = -1, NotTopmost = -2;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Point { public int X, Y; }
@@ -78,6 +78,8 @@ static class Native
     public static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")]
     public static extern bool IsWindow(nint window);
+    [DllImport("user32.dll")]
+    public static extern nint GetWindow(nint window, uint relation);
     [DllImport("user32.dll")]
     public static extern bool IsIconic(nint window);
     [DllImport("user32.dll")]

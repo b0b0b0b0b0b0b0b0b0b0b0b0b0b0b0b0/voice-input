@@ -102,11 +102,14 @@ sealed class Target(nint window, params string[] toEnd)
     static bool CanRestore(nint front) =>
         front != 0 && !IsOurs(front) && !Shell.Contains(Native.ClassName(front)) && Native.IsWindow(front);
 
-    public async Task<InsertReport> ReturnAndInsertAsync(string text, bool enter)
+    public async Task<InsertReport> ReturnAndInsertAsync(string text, bool enter, nint pill)
     {
         var front = Native.GetForegroundWindow();
         var away = front != window;
-        if (away && (IsShell || !CanLeave(front) || !await ActivateAsync()))
+        if (away && (IsShell || !CanLeave(front)))
+            return new(InsertResult.WindowChanged, 0);
+        using var cover = away && CanRestore(front) ? new Cover(front, pill) : null;
+        if (away && !await ActivateAsync())
             return new(InsertResult.WindowChanged, 0);
         var report = await InsertAsync(text, enter);
         if (away && CanRestore(front) && Native.GetForegroundWindow() == window)

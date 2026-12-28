@@ -298,7 +298,7 @@ sealed partial class Controller : IDisposable
         var away = Native.GetForegroundWindow() != _target.Window;
         try
         {
-            report = await _target.ReturnAndInsertAsync(full, enter);
+            report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
         }
         finally
         {
@@ -430,7 +430,7 @@ sealed partial class Controller : IDisposable
         if (_settings.SendCommand)
             (text, enter) = TakeSend(text);
         var full = text.Length > 0 && !enter ? text + " " : text;
-        var report = await _target.ReturnAndInsertAsync(full, enter);
+        var report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
         _said += full[..Math.Min(report.Sent, full.Length)];
         if (report.Result == InsertResult.Done)
         {

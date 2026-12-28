@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <ApplicationIcon>Assets\idle.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -27,6 +27,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\*.ico" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\dictionary.txt" LogicalName="dictionary.txt" />
   </ItemGroup>
   <Target Name="DropImportLibraries" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>

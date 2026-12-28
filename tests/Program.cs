@@ -29,6 +29,7 @@ static class Program
         Words();
         Snapping();
         Switching();
+        Covering();
         Editing();
         Carets();
         if (args.Contains("--net"))
@@ -90,6 +91,39 @@ static class Program
         Check("кнопка сбоку", 1368, Pill.Above(button, 100, 740, 1368));
         Check("кнопка на панели", 1368, Pill.Above(new Native.Rect { Left = 1301, Top = 1394, Right = 1345, Bottom = 1438 }, 960, 1600, 1368));
         Check("кнопка скрыта", 1368, Pill.Above(default, 960, 1600, 1368));
+    }
+
+    static void Covering()
+    {
+        var windows = new[] { true, false, false }.Select(topmost => new Window
+        {
+            Left = -20000, Top = -20000, Width = 50, Height = 50, WindowStyle = WindowStyle.None,
+            ShowActivated = false, ShowInTaskbar = false, Topmost = topmost,
+        }).ToArray();
+        var handles = windows.Select(window =>
+        {
+            window.Show();
+            return new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        }).ToArray();
+        var (pill, front, target) = (handles[0], handles[1], handles[2]);
+        using (new Cover(front, pill))
+        {
+            Native.SetWindowPos(target, 0, 0, 0, 0, 0, Native.NoMove | Native.NoSize | Native.NoActivate);
+            Check("окно прикрывает", true, Cover.IsTopmost(front) && Above(front, target));
+            Check("плашка поверх", true, Above(pill, front));
+        }
+        Check("окно снова обычное", false, Cover.IsTopmost(front));
+        Check("окно осталось сверху", true, Above(front, target));
+        foreach (var window in windows)
+            window.Close();
+    }
+
+    static bool Above(nint upper, nint lower)
+    {
+        for (var next = Native.GetWindow(upper, 2); next != 0; next = Native.GetWindow(next, 2))
+            if (next == lower)
+                return true;
+        return false;
     }
 
     static void Editing()
