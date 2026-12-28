@@ -12,8 +12,8 @@ enum PillMode { Listening, Working, Holding, Notice }
 
 public partial class Pill : Window
 {
-    static readonly Brush Ready = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2));
-    static readonly Brush Gray = new SolidColorBrush(Color.FromRgb(0x8C, 0x8C, 0x8C));
+    static readonly Brush Ready = Solid(Color.FromRgb(0xF2, 0xF2, 0xF2));
+    static readonly Brush Gray = Solid(Color.FromRgb(0x8C, 0x8C, 0x8C));
 
     Run _draft = new();
     string _shown = "";
@@ -57,6 +57,13 @@ public partial class Pill : Window
             Native.SetNoActivate(_handle, true);
             HwndSource.FromHwnd(_handle).AddHook(Hook);
         };
+    }
+
+    internal static Brush Solid(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     public nint Handle => _handle;

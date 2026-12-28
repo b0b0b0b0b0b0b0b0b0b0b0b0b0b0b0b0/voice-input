@@ -11,8 +11,8 @@ public partial class FloatingButton : Window
 {
     const int Reach = 32;
 
-    static readonly Brush Idle = new SolidColorBrush(Color.FromArgb(0xF5, 0x1A, 0x1A, 0x1A));
-    static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xD6, 0x3A, 0x2C));
+    static readonly Brush Idle = Pill.Solid(Color.FromArgb(0xF5, 0x1A, 0x1A, 0x1A));
+    static readonly Brush Red = Pill.Solid(Color.FromRgb(0xD6, 0x3A, 0x2C));
 
     static readonly ImageSource[] Faces = Cut(Picture("alive.png"));
 
@@ -59,7 +59,12 @@ public partial class FloatingButton : Window
     static ImageSource[] Cut(BitmapSource strip)
     {
         var side = strip.PixelHeight;
-        return [.. Enumerable.Range(0, Mimic.Frames).Select(i => new CroppedBitmap(strip, new Int32Rect(i * side, 0, side, side)))];
+        return [.. Enumerable.Range(0, Mimic.Frames).Select(i =>
+        {
+            var face = new CroppedBitmap(strip, new Int32Rect(i * side, 0, side, side));
+            face.Freeze();
+            return face;
+        })];
     }
 
     void Look() => Dragon.Source = Faces[_mimic.Frame];
