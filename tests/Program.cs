@@ -229,12 +229,10 @@ static class Program
 
         static bool Deaf(float loud, int seconds)
         {
-            var dictation = new Dictation(() => throw new OperationCanceledException(), new WordFixer(""), _ => { }, true, false);
+            var ear = new Ear();
             for (var i = 0; i < seconds * 10; i++)
-                dictation.Push(Enumerable.Repeat(loud, 1600).ToArray());
-            var deaf = dictation.Deaf;
-            dictation.CancelAsync().GetAwaiter().GetResult();
-            return deaf;
+                ear.Hear(loud, 1600);
+            return ear.Deaf;
         }
     }
 

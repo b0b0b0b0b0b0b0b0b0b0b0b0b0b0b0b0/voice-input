@@ -6,6 +6,20 @@ namespace VoiceInput;
 
 readonly record struct Update(int Version, string Ready, string Draft);
 
+sealed class Ear
+{
+    volatile float _loudest;
+    volatile int _heard;
+
+    public bool Deaf => _heard > 16000 * 6 && _loudest < 0.0008f;
+
+    public void Hear(float level, int count)
+    {
+        _heard = Math.Min(_heard + count, 1 << 24);
+        _loudest = Math.Max(_loudest, level);
+    }
+}
+
 sealed class Dictation
 {
     readonly record struct Item(float[]? Samples, int Version);
@@ -20,8 +34,7 @@ sealed class Dictation
     volatile bool _cancelled;
     float _level = -1;
     volatile int _silentFrames;
-    volatile float _loudest;
-    volatile int _taken;
+    readonly Ear _ear = new();
 
     public Dictation(Func<SpeechModel> model, WordFixer fixer, Action<Update> update, bool eager, bool microphone = true, string device = "")
     {
@@ -40,7 +53,7 @@ sealed class Dictation
 
     public string Source => _microphone?.Name ?? "";
     public bool Missing => _microphone?.Missing ?? false;
-    public bool Deaf => _taken > 16000 * 6 && _loudest < 0.0008f;
+    public bool Deaf => _ear.Deaf;
     public float TakeLevel() => Interlocked.Exchange(ref _level, -1);
     public double SilentSeconds => _silentFrames * 0.04;
     public bool Broken { get; private set; }
@@ -52,8 +65,7 @@ sealed class Dictation
         foreach (var sample in samples)
             sum += sample * sample;
         var level = MathF.Sqrt(sum / samples.Length);
-        _taken = Math.Min(_taken + samples.Length, 1 << 24);
-        _loudest = Math.Max(_loudest, level);
+        _ear.Hear(level, samples.Length);
         if (level > Volatile.Read(ref _level))
             Volatile.Write(ref _level, level);
         Add(new Item(samples, 0));
