@@ -74,6 +74,24 @@ sealed class WordFixer
         return (string.Join('\n', lines), rest);
     }
 
+    internal static string Shelve(string starter, string fresh)
+    {
+        var shelves = new Dictionary<string, string>();
+        var shelf = "";
+        foreach (var raw in starter.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("# ---"))
+                shelf = line;
+            else if (!line.StartsWith('#') && line.IndexOf('=') is > 0 and var cut)
+                shelves.TryAdd(line[..cut].Trim(), shelf);
+        }
+        return string.Concat(fresh.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd('\r'))
+            .GroupBy(line => shelves.GetValueOrDefault(line[..line.IndexOf('=')].Trim(), ""))
+            .Select(group => (group.Key.Length > 0 ? Environment.NewLine + group.Key + Environment.NewLine : "")
+                + string.Concat(group.Select(line => line + Environment.NewLine))));
+    }
+
     static void Deliver()
     {
         var all = string.Join('\n', Pairs(Starter).Select(pair => pair.Heard));
@@ -98,7 +116,7 @@ sealed class WordFixer
             }
             if (fresh.Length > 0)
                 File.AppendAllText(Paths.Dictionary, (mine.Length == 0 || mine.EndsWith('\n') ? "" : Environment.NewLine)
-                    + Environment.NewLine + "# Пришло с обновлением" + Environment.NewLine + fresh, encoding);
+                    + Environment.NewLine + "# Пришло с обновлением" + Environment.NewLine + Shelve(Starter, fresh), encoding);
         }
         File.WriteAllText(Paths.Delivered, all);
     }
