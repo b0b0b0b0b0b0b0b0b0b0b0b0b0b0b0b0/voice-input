@@ -30,6 +30,10 @@ static class Program
         Snapping();
         Switching();
         Covering();
+        var link = Path.Combine(Path.GetTempPath(), "Голосовой ввод こんにちは.lnk");
+        Shortcut.Create(link, Environment.ProcessPath!, Path.GetTempPath());
+        Check("ярлык с любыми буквами", true, File.Exists(link));
+        File.Delete(link);
         Check("portable по имени", true, Paths.IsPortable(@"D:\Флешка\VoiceInput-portable (1).exe", false));
         Check("portable по папке рядом", true, Paths.IsPortable(@"D:\VoiceInput.exe", true));
         Check("обычная не portable", false, Paths.IsPortable(@"D:\portable\VoiceInput.exe", false));

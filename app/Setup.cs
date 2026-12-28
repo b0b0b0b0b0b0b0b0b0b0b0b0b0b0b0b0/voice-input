@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.Win32;
+using VoiceInput.Desktop;
 
 namespace VoiceInput;
 
@@ -15,7 +16,7 @@ static class Setup
 
     static readonly string Folder = Path.Combine(Paths.Root, "app");
     static readonly string Program = Path.Combine(Folder, "VoiceInput.exe");
-    static readonly string Desktop =
+    static readonly string Table =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk");
     static readonly string Menu =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk");
@@ -71,9 +72,9 @@ static class Setup
                     using var file = File.Create(Path.Combine(Folder, Notices));
                     stream.CopyTo(file);
                 }
-            Shortcut(Menu);
+            Link(Menu);
             if (fresh)
-                Shortcut(Desktop);
+                Link(Table);
             Register();
             Process.Start(new ProcessStartInfo(Program) { UseShellExecute = false, WorkingDirectory = Folder });
         }
@@ -117,14 +118,16 @@ static class Setup
         }
     }
 
-    static void Shortcut(string path)
+    static void Link(string path)
     {
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!)!;
-        var link = shell.CreateShortcut(path);
-        link.TargetPath = Program;
-        link.WorkingDirectory = Folder;
-        link.IconLocation = Program + ",0";
-        link.Save();
+        try
+        {
+            Shortcut.Create(path, Program, Folder);
+        }
+        catch (Exception error)
+        {
+            Log.Write(error);
+        }
     }
 
     static void Register()
@@ -150,7 +153,7 @@ static class Setup
         try
         {
             StopOthers();
-            foreach (var file in new[] { Desktop, Menu, Paths.Settings, Paths.Dictionary, Paths.Errors, Path.Combine(Folder, Notices) })
+            foreach (var file in new[] { Table, Menu, Paths.Settings, Paths.Dictionary, Paths.Errors, Path.Combine(Folder, Notices) })
                 File.Delete(file);
             foreach (var model in new[] { "gigaam-v4", "gigaam-v4-stream" })
                 if (Directory.Exists(Path.Combine(Paths.Models, model)))
