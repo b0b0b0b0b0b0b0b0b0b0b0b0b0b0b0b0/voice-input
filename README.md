@@ -160,7 +160,7 @@ dotnet run --project tests
 
 ## На чём сделано
 
-- [GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), модель распознавания речи от команды GigaAM, лицензия MIT. Используются сборки ONNX: [для живого текста](https://huggingface.co/ai-babai/gigaam-v4-onnx) и [для готового](https://huggingface.co/istupakov/gigaam-v4-onnx).
+- [GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), модель распознавания речи от команды GigaAM, лицензия MIT. Используются сборки ONNX: [для живого текста](https://huggingface.co/ai-babai/gigaam-v4-onnx) и [для готового](https://huggingface.co/istupakov/gigaam-v4-onnx). Программа качает их [копию](https://github.com/b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0/voice-input/releases/tag/model-gigaam-v4) с GitHub, а если не получается, с Hugging Face.
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) запускает модель.
 - [NAudio](https://github.com/naudio/NAudio) получает звук с микрофона в Windows.
 - [Avalonia](https://github.com/AvaloniaUI/Avalonia) рисует окна на Ubuntu и Mac.

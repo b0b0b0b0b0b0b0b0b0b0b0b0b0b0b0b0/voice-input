@@ -204,7 +204,7 @@ sealed partial class Controller : IDisposable
         _state = State.Loading;
         var size = ModelStore.Files.Sum(file => file.Size) / 1_000_000;
         var answer = MessageBox.Show(
-            $"Для распознавания речи нужна модель GigaAM. Скачать её с Hugging Face?\n\n{size} МБ, ляжет в папку {Paths.Models}",
+            $"Для распознавания речи нужна модель GigaAM. Скачать?\n\n{size} МБ, ляжет в папку {Paths.Models}",
             "Голосовой ввод", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes)
         {

@@ -163,7 +163,7 @@ sealed class Controller : IDisposable
     {
         _state = State.Loading;
         var size = ModelStore.Files.Sum(file => file.Size) / 1_000_000;
-        Show($"Для распознавания речи нужна модель GigaAM, {size} МБ. Скачать её с Hugging Face?", false,
+        Show($"Для распознавания речи нужна модель GigaAM, {size} МБ. Скачать?", false,
             Look.Button("Скачать", Look.Green, () => Run(LoadAsync)), Look.Button("Не сейчас", Look.Plain, Close));
     }
 
