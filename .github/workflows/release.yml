@@ -27,16 +27,55 @@ jobs:
           dotnet-version: 10.0.x
       - name: Проверки
         run: dotnet run --project tests
-      - name: Архив
+      - name: Программа
         run: ./pack.ps1
+      - name: Установка и удаление
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = "$env:USERPROFILE/voice-input"
+          $program = "$root/app/VoiceInput.exe"
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Голосовой ввод.lnk'
+          $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Голосовой ввод.lnk'
+          $apps = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/VoiceInput'
+          $run = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run'
+          function Assert($name, $good) {
+            if (-not $good) {
+              Get-Content "$root/errors.log" -ErrorAction SilentlyContinue
+              throw "Не сошлось: $name"
+            }
+            Write-Output "верно: $name"
+          }
+          $check = Start-Process dist/VoiceInput.exe --check -PassThru -Wait
+          Assert 'библиотеки грузятся' ($check.ExitCode -eq 0)
+          $setup = Start-Process dist/VoiceInput.exe -PassThru
+          Assert 'установка закончилась' $setup.WaitForExit(60000)
+          Start-Sleep 12
+          $running = @(Get-Process VoiceInput -ErrorAction SilentlyContinue)
+          Assert 'программа запущена' ($running.Count -eq 1 -and $running[0].Path -eq (Resolve-Path $program).Path)
+          Assert 'ярлыки' ((Test-Path $menu) -and (Test-Path $desktop))
+          Assert 'есть в приложениях' (Test-Path $apps)
+          Assert 'автозапуск' ((Get-ItemProperty $run).VoiceInput -like '*VoiceInput.exe*')
+          Assert 'лицензии' (Test-Path "$root/app/licenses.txt")
+          Assert 'без ошибок' (-not (Test-Path "$root/errors.log"))
+          $again = Start-Process dist/VoiceInput.exe -PassThru
+          Assert 'обновление закончилось' $again.WaitForExit(60000)
+          Start-Sleep 8
+          Assert 'после обновления запущена одна' (@(Get-Process VoiceInput -ErrorAction SilentlyContinue).Count -eq 1)
+          $remove = Start-Process $program '--uninstall --quiet' -PassThru
+          Assert 'удаление закончилось' $remove.WaitForExit(60000)
+          Start-Sleep 10
+          Assert 'папки нет' (-not (Test-Path $root))
+          Assert 'ярлыков нет' (-not ((Test-Path $menu) -or (Test-Path $desktop)))
+          Assert 'в приложениях нет' (-not (Test-Path $apps))
+          Assert 'автозапуска нет' (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).VoiceInput)
       - name: Выпуск
         run: |
-          $archive = Get-ChildItem dist/*.zip
-          $tag = 'v' + ($archive.Name -split '-')[1]
+          $version = ([xml](Get-Content app/VoiceInput.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ }
+          $tag = "v$version"
           $known = gh release list --limit 200 --json tagName --jq '.[].tagName'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($known -contains $tag) {
             Write-Output "$tag уже выпущена"
             exit 0
           }
-          gh release create $tag $archive.FullName --target $env:GITHUB_SHA --title "Голосовой ввод $($tag.Substring(1))" --notes-file release-notes.md
+          gh release create $tag dist/VoiceInput.exe --target $env:GITHUB_SHA --title "Голосовой ввод $version" --notes-file release-notes.md

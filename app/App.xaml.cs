@@ -12,6 +12,23 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--check"))
+        {
+            Shutdown(Setup.Check());
+            return;
+        }
+        if (e.Args.Contains("--uninstall"))
+        {
+            Setup.Uninstall(e.Args.Contains("--quiet"));
+            Shutdown();
+            return;
+        }
+        if (Setup.Needed)
+        {
+            Setup.Install();
+            Shutdown();
+            return;
+        }
         _single = new Mutex(true, "VoiceInput.Single", out var first);
         if (!first)
         {
@@ -23,7 +40,7 @@ public partial class App : Application
             Log.Write(error.Exception);
             error.Handled = true;
         };
-        if (!NativeLibrary.TryLoad("msvcp140.dll", out _) || !NativeLibrary.TryLoad("vcruntime140_1.dll", out _))
+        if (!Loads("msvcp140.dll") || !Loads("vcruntime140_1.dll"))
         {
             var answer = MessageBox.Show(
                 "Не хватает библиотеки Visual C++ от Microsoft. Открыть страницу загрузки?\n\nПоставь её и запусти программу снова.",
@@ -35,6 +52,8 @@ public partial class App : Application
         }
         _controller = new Controller();
     }
+
+    static bool Loads(string library) => NativeLibrary.TryLoad(library, typeof(App).Assembly, null, out _);
 
     protected override void OnExit(ExitEventArgs e)
     {
