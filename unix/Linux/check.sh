@@ -93,7 +93,7 @@ if sudo modprobe uinput && [ -e /dev/uinput ]; then
 else
 	echo "виртуальную клавиатуру здесь не проверить"
 fi
-printf '#!/bin/sh\nexec sudo "$@" --allow-downgrades\n' | sudo tee /usr/local/bin/pkexec >/dev/null
+printf '#!/bin/sh\nexec sudo "$@" --allow-downgrades --reinstall\n' | sudo tee /usr/local/bin/pkexec >/dev/null
 sudo chmod 755 /usr/local/bin/pkexec
 dist/check/voice-input --update | tee "$out/update.txt"
 for _ in $(seq 40); do
