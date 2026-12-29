@@ -1,0 +1,158 @@
+using System.IO;
+using VoiceInput;
+using VoiceInput.Reading;
+
+namespace VoiceInput.Tests;
+
+static class Aloud
+{
+    public static void Run(Action<string, object?, object?> check)
+    {
+        var plain = new Speakable(new Stress([]), ["# пояснение", "GitHub = гитхАб", "Claude Code = клОд кОуд", "Claude = клОд", "OBS = О-бэ-Эс", "CurseForge = кёрсфОрдж"]);
+        string Say(string text) => string.Join(" / ", plain.Lines(text)).Replace("\u0301", "'");
+        foreach (var (name, text, wait) in new[]
+        {
+            ("слова из списка", "Открой GitHub и claude code.", "Открой гитха'б и кло'д ко'уд."),
+            ("ё в списке", "Мод на CurseForge", "Мод на кёрсфо'рдж."),
+            ("чужие слова целиком", "GitHubber и OBSидиан", "GitHubber и OBSидиан."),
+            ("ссылка", "Смотри [тут](https://a.ru/b?c=1), там https://github.com/a/b всё.", "Смотри тут, там всё."),
+            ("код", "Запусти `dotnet build -c Release` и готово.\n```java\nint a = 5;\n```\nДальше сам.", "Запусти dotnet build -c Release и готово. / Дальше сам."),
+            ("код со знаками", "Поменяй `a[i] => b;` тут.", "Поменяй тут."),
+            ("разметка", "## Итог\n\n- **Первое** дело\n- Второе дело\n---\n> цитата", "Итог. / Первое дело. / Второе дело. / цитата."),
+            ("таблица", "| Имя | Вес |\n|---|---|\n| Лис | 5 |", "Имя, Вес. / Лис, пять."),
+            ("вопрос отдельно", "Готово. Всё работает. Проверила дважды. А ты отдыхал? Налей чаю. Посиди.", "Готово. / Всё работает. Проверила дважды. / А ты отдыхал? / Налей чаю. Посиди."),
+            ("смайлы и пути", "Готово \U0001F600, лежит в E:\\projects\\a.txt точно", "Готово, лежит в точно."),
+            ("версия", "Вышла 1.9.8, стоит v2.0", "Вышла один девять восемь, стоит два ноль."),
+            ("время", "Стрим в 19:05, до 23:30", "Стрим в девятнадцать ноль пять, до двадцать три тридцать."),
+            ("проценты", "Готово 21%, было 3 % и 100%", "Готово двадцать один процент, было три процента и сто процентов."),
+            ("дробь", "Весит 1,5 гига", "Весит один и пять гига."),
+            ("большое число", "Скачали 3 144 661 раз и 21000", "Скачали три миллиона сто сорок четыре тысячи шестьсот шестьдесят один раз и двадцать одна тысяча."),
+            ("род", "1 минута, 2 недели, 22 минуты, 2 мода, 31 окно, 1 раз, 25 раз", "одна минута, две недели, двадцать две минуты, два мода, тридцать одно окно, один раз, двадцать пять раз."),
+            ("год", "В 2026 году, 2003 год, до 1998 года, 2000 год, 1500 модов", "В две тысячи двадцать шестом году, две тысячи третий год, до тысяча девятьсот девяносто восьмого года, двухтысячный год, тысяча пятьсот модов."),
+            ("слитно с буквами", "Наушники H310, мышь G502", "Наушники H триста десять, мышь G пятьсот два."),
+            ("пусто", "``` \n код\n```", ""),
+            ("одни знаки", "... !!! ---", ""),
+        })
+            check("вслух, " + name, wait, Say(text));
+        var lines = plain.Lines(string.Join(" ", Enumerable.Repeat("очень длинное предложение, которое никак не кончается", 40)));
+        check("вслух, длинное режется", true, lines.Count > 5 && lines.All(line => line.Length <= 281));
+        check("вслух, ничего не теряется", 40, lines.Sum(line => line.Split("предложение").Length - 1));
+        var seconds = 3;
+        foreach (var speed in new[] { 0.6, 1, 1.37, 2 })
+        {
+            var source = Enumerable.Range(0, 24000 * seconds).Select(i => (float)Math.Sin(i * 2 * Math.PI * 200 / 24000) * 0.5f).ToArray();
+            var stretch = new Stretch();
+            var got = new List<float>();
+            var piece = new float[700];
+            for (var i = 0; i < source.Length; i += 1000)
+            {
+                stretch.Add(source.AsSpan(i, Math.Min(1000, source.Length - i)));
+                for (int count; (count = stretch.Read(piece, speed)) > 0;)
+                    got.AddRange(piece[..count]);
+            }
+            stretch.End();
+            for (int count; (count = stretch.Read(piece, speed)) > 0;)
+                got.AddRange(piece[..count]);
+            var length = got.Count / 24000.0;
+            var tone = Enumerable.Range(1, got.Count - 1).Count(i => got[i - 1] < 0 && got[i] >= 0) / length;
+            var jump = Enumerable.Range(1, got.Count - 1).Max(i => Math.Abs(got[i] - got[i - 1]));
+            check($"скорость {speed}: длина", true, Math.Abs(length - seconds / speed) < 0.12);
+            check($"скорость {speed}: высота та же", true, Math.Abs(tone - 200) < 4);
+            check($"скорость {speed}: без щелчков", true, jump < 0.05);
+            check($"скорость {speed}: всё отдано", 0, stretch.Waiting);
+            if (speed == 1)
+                check("обычная скорость не меняет звук", (source.Length, true), (got.Count, got.Zip(source).Max(pair => Math.Abs(pair.First - pair.Second)) < 1e-4));
+        }
+        foreach (var voice in Voices.All)
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "voice-input-" + voice.Id);
+            Voices.Unpack(voice, folder);
+            check("голос на месте: " + voice.Name, true, new FileInfo(Path.Combine(folder, "voice.spk")).Length == 8192
+                && new FileInfo(Path.Combine(folder, "voice.rvq")).Length > 500 && File.ReadAllText(Path.Combine(folder, "voice.txt")).Contains("слу"));
+            Directory.Delete(folder, true);
+        }
+        check("незнакомый голос", Voices.First, Voices.Find("нет такого").Id);
+        var picker = new VoiceInput.Desktop.Picker();
+        var now = DateTime.Now;
+        bool Move(bool down, int x, int y, int later) => picker.Selected(down, new() { X = x, Y = y }, now = now.AddMilliseconds(later));
+        bool Click(int later) => Move(true, 50, 50, later) | Move(false, 51, 50, 40);
+        check("мышь: простой щелчок", false, Click(1000));
+        check("мышь: двойной щелчок", false, Click(100));
+        check("мышь: тройной щелчок", true, Click(100));
+        check("мышь: нажал", false, Move(true, 50, 50, 2000));
+        check("мышь: тянет", false, Move(true, 200, 60, 300));
+        check("мышь: протянул и отпустил", true, Move(false, 200, 60, 40));
+        check("мышь: просто едет", false, Move(false, 10, 10, 40));
+        var work = new VoiceInput.Desktop.Native.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };
+        foreach (var (x, y, left, top) in new[] { (100, 100, 118, 118), (1900, 100, 1762, 118), (100, 1030, 118, 982), (1910, 1035, 1772, 987) })
+        {
+            var spot = VoiceInput.Views.ReadButton.Beside(new() { X = x, Y = y }, 120, 30, work);
+            check($"кнопка у курсора {x},{y}", (left, top), (spot.X, spot.Y));
+        }
+        var file = Path.Combine(Paths.Voice, "stress.bin");
+        if (!File.Exists(file))
+            return;
+        var stress = Stress.Load(file);
+        foreach (var (word, wait) in new[]
+        {
+            ("проверила", "прове'рила"), ("Обновление", "Обновле'ние"), ("пойдем", "пойдём"), ("ёлка", "ёлка"), ("замок", "замок"),
+            ("дом", "дом"), ("абракадабрище", "абракадабрище"), ("КОРОВА", "КОРО'ВА"),
+        })
+            check("ударение: " + word, wait, stress.Mark(word).Replace("\u0301", "'"));
+    }
+
+    public static async Task Play(string folder)
+    {
+        foreach (var file in new[] { VoiceEngine.Speaker, VoiceEngine.Codec, "stress.bin" })
+            if (!File.Exists(Path.Combine(folder, file)))
+                throw new FileNotFoundException(file);
+        const string text = "Привет, это первая фраза. Скорость сейчас поменяется, а голос останется. Ну как тебе? Последняя фраза.";
+        var speed = 1.0;
+        using var reader = new Reader(folder, () => speed, 0);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (name, fast) in new[] { ("холодный", 1.0), ("тёплый", 1.0), ("вдвое быстрее", 2.0) })
+        {
+            (speed, var from, var began) = (fast, clock.ElapsedMilliseconds, 0L);
+            await reader.ReadAsync(text, Voices.All[0], () => began = clock.ElapsedMilliseconds - from);
+            Console.WriteLine($"{name}: звук через {began} мс, весь текст {clock.ElapsedMilliseconds - from} мс, занят {reader.Busy}");
+        }
+        speed = 1;
+        var start = clock.ElapsedMilliseconds;
+        var reading = reader.ReadAsync(text, Voices.All[0], () => { });
+        await Task.Delay(1500);
+        Console.WriteLine($"читает: {reader.Busy}");
+        reader.Stop();
+        Console.WriteLine($"остановлен: {!reader.Busy}");
+        await reader.ReadAsync("Другой голос.", Voices.Find("paladin"), () => Console.WriteLine($"новый текст после остановки зазвучал через {clock.ElapsedMilliseconds - start - 1500} мс"));
+        await reading;
+        reader.Rest(TimeSpan.Zero);
+        Console.WriteLine($"память отдана: {!reader.Warm}");
+    }
+
+    public static void Speak(string text, string voice, string target)
+    {
+        if (!VoiceStore.Ready(Paths.Voice))
+            VoiceStore.Unpack(Paths.Voice);
+        var lines = Speakable.Load(Stress.Load(Path.Combine(Paths.Voice, "stress.bin"))).Lines(File.ReadAllText(text));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var known in voice == "all" ? Voices.All : [Voices.Find(voice)])
+        {
+            using var engine = new VoiceEngine(Paths.Voice, known, false);
+            var sound = new List<float>();
+            foreach (var line in lines)
+            {
+                var (from, first) = (clock.ElapsedMilliseconds, 0L);
+                var before = sound.Count;
+                engine.SayAsync(line, part =>
+                {
+                    first = first == 0 ? clock.ElapsedMilliseconds - from : first;
+                    sound.AddRange(part);
+                }).GetAwaiter().GetResult();
+                Console.WriteLine($"{known.Id}: звук через {first} мс, всё за {clock.ElapsedMilliseconds - from} мс, {(sound.Count - before) / 24000.0:0.0} с: {line}");
+                sound.AddRange(new float[4800]);
+            }
+            using var file = new NAudio.Wave.WaveFileWriter(Path.Combine(target, $"{known.Id}.wav"), new NAudio.Wave.WaveFormat(24000, 16, 1));
+            file.WriteSamples(sound.ToArray(), 0, sound.Count);
+        }
+    }
+}

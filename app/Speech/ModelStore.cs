@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace VoiceInput.Speech;
 
-readonly record struct ModelFile(string Path, string Address, long Size, string Hash);
+readonly record struct ModelFile(string Path, string Address, string Mirror, long Size, string Hash);
 
 static class ModelStore
 {
@@ -36,12 +36,14 @@ static class ModelStore
     ];
 
     static ModelFile LiveFile(string name, long size, string hash) =>
-        new("gigaam-v4-stream/rnnt-streaming-640ms/" + name, Live + "rnnt-streaming-640ms/" + name, size, hash);
+        new("gigaam-v4-stream/rnnt-streaming-640ms/" + name, Live + "rnnt-streaming-640ms/" + name, Mirror + name, size, hash);
 
     static ModelFile FinalFile(string name, long size, string hash) =>
-        new("gigaam-v4/" + name, Final + name, size, hash);
+        new("gigaam-v4/" + name, Final + name, Mirror + name, size, hash);
 
-    public static bool Ready(string folder) => Files.All(file => Exists(folder, file));
+    public static bool Ready(string folder) => Ready(folder, Files);
+
+    public static bool Ready(string folder, IEnumerable<ModelFile> files) => files.All(file => Exists(folder, file));
 
     static bool Exists(string folder, ModelFile file) =>
         new FileInfo(Path.Combine(folder, file.Path)) is { Exists: true } info && info.Length == file.Size;
@@ -98,7 +100,7 @@ static class ModelStore
                     long got = 0;
                     try
                     {
-                        await LoadAsync(source % 2 == 0 ? Mirror + Path.GetFileName(file.Path) : file.Address, file, piece, output, size =>
+                        await LoadAsync(source % 2 == 0 ? file.Mirror : file.Address, file, piece, output, size =>
                         {
                             got += size;
                             report(Interlocked.Add(ref done, size));

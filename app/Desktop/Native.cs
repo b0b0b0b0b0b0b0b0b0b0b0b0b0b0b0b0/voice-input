@@ -106,6 +106,10 @@ static class Native
     public static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")]
+    public static extern nint GetClipboardOwner();
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")]

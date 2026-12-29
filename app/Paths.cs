@@ -18,6 +18,8 @@ static class Paths
         hasData || Path.GetFileName(program).Contains("portable", StringComparison.OrdinalIgnoreCase);
 
     public static string Models => Path.Combine(Root, "models");
+    public static string Voice => Path.Combine(Models, "voice");
+    public static string Pronounce => Path.Combine(Root, "pronounce.txt");
     public static string Settings => Path.Combine(Root, "settings.json");
     public static string Dictionary => Path.Combine(Root, "dictionary.txt");
     public static string Delivered => Path.Combine(Root, "dictionary.known");

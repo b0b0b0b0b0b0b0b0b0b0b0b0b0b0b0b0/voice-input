@@ -369,7 +369,9 @@ sealed class Target(nint window, params string[] toEnd)
         return new(InsertResult.Done, text.Length);
     }
 
-    static bool ModifierHeld() =>
+    internal static bool PressCopy() => Send([Key(0x11, false), Key(0x43, false), Key(0x43, true), Key(0x11, true)]);
+
+    internal static bool ModifierHeld() =>
         new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => Native.GetAsyncKeyState(key) < 0);
 
     internal static Native.Input[] Keys(ReadOnlySpan<char> text)

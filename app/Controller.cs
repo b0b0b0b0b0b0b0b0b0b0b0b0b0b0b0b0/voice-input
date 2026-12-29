@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using VoiceInput.Desktop;
+using VoiceInput.Reading;
 using VoiceInput.Speech;
 using VoiceInput.Views;
 
@@ -22,6 +23,13 @@ sealed partial class Controller : IDisposable
     readonly Pulse _pulse = new();
     readonly Tray _tray;
     readonly Hotkey _hotkey;
+    readonly Hotkey _readKey;
+    readonly Reader _reader;
+    bool _readTold, _fullScreen;
+    readonly ReadButton _read = new();
+    readonly Picker _picker = new();
+    readonly DispatcherTimer _look = new() { Interval = TimeSpan.FromMilliseconds(40) };
+    int _offer;
     readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
     readonly DispatcherTimer _meter = new() { Interval = TimeSpan.FromMilliseconds(50) };
     readonly Lock _modelLock = new();
@@ -47,7 +55,10 @@ sealed partial class Controller : IDisposable
 
     public Controller()
     {
-        _tray = new Tray(_settings, Toggle, Restore, Reveal, SettingsChanged, () => Run(UpdateAsync), () => Application.Current.Shutdown());
+        _tray = new Tray(_settings, Toggle, Restore, Reveal, SettingsChanged, () => Run(UpdateAsync), () => Application.Current.Shutdown(),
+            () => Run(ReadCopiedAsync), () => Run(TryVoiceAsync));
+        _reader = new Reader(Paths.Voice, () => _settings.ReadSpeed);
+        _readKey = new Hotkey(_settings.ReadHotkey, () => Run(ReadSelectedAsync));
         _hotkey = new Hotkey(_settings.Hotkey, Toggle);
         _button.Pressed += Toggle;
         _button.Dropped += (x, y) =>
@@ -59,6 +70,10 @@ sealed partial class Controller : IDisposable
         _pill.CancelClicked += () => Run(CancelAsync);
         _pill.InsertClicked += () => Run(InsertHeldAsync);
         _pill.Frozen += version => _dictation?.Freeze(version);
+        _read.Asked += text => Run(() => ReadAsync(text));
+        _read.Stopped += () => _reader.Stop();
+        _look.Tick += (_, _) => Look();
+        _look.Start();
         _watch.Tick += (_, _) => Watch();
         _meter.Tick += (_, _) => Meter();
         new System.Windows.Interop.WindowInteropHelper(_button).EnsureHandle();
@@ -110,6 +125,13 @@ sealed partial class Controller : IDisposable
             _hotkeyTold = true;
             _tray.Tell($"Клавиши {_settings.Hotkey} заняты другой программой. Пользуйся кнопкой на экране.");
         }
+        if (!_readKey.Enable(!quiet) && !_readTold)
+        {
+            _readTold = true;
+            _tray.Tell($"Клавиши {_settings.ReadHotkey} для чтения вслух заняты другой программой. Другие можно вписать в settings.json, строка ReadHotkey.");
+        }
+        _reader.Rest(TimeSpan.FromMinutes(5));
+        _fullScreen = quiet;
         if (_mouse is not null)
             _mouse.Paused = quiet;
         var visible = _settings.ShowButton && !quiet;
@@ -293,6 +315,7 @@ sealed partial class Controller : IDisposable
             await LoadAsync();
             return;
         }
+        _reader.Stop();
         var keep = _state == State.Holding;
         _state = State.Starting;
         _notice++;
@@ -654,8 +677,11 @@ sealed partial class Controller : IDisposable
     public void Dispose()
     {
         _watch.Stop();
+        _look.Stop();
         _meter.Stop();
         _hotkey.Dispose();
+        _readKey.Dispose();
+        _reader.Dispose();
         _mouse?.Dispose();
         _tray.Dispose();
     }

@@ -34,6 +34,10 @@ sealed class Settings
     public bool SendCommand { get; set; }
     public string[] AlwaysToEnd { get; set; } =
         ["Telegram", "AyuGram", "64Gram", "Discord", "DiscordPTB", "DiscordCanary", "Vesktop", "WhatsApp"];
+    public string ReadHotkey { get; set; } = "Shift+Pause";
+    public bool ReadButton { get; set; } = true;
+    public string Voice { get; set; } = "hiler";
+    public double ReadSpeed { get; set => field = double.IsFinite(value) ? Math.Clamp(value, 0.6, 2) : 1; } = 1;
     public int? ButtonX { get; set; }
     public int? ButtonY { get; set; }
 

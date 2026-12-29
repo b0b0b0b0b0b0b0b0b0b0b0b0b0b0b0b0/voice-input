@@ -202,13 +202,22 @@ static class Setup
         try
         {
             StopOthers();
-            foreach (var file in new[] { Table, Menu, Paths.Settings, Paths.Dictionary, Paths.Delivered, Paths.Errors, Path.Combine(Folder, Notices) })
+            foreach (var file in new[] { Table, Menu, Paths.Settings, Paths.Dictionary, Paths.Delivered, Paths.Pronounce, Paths.Errors, Path.Combine(Folder, Notices) })
                 File.Delete(file);
             if (Directory.Exists(Fetched))
                 Directory.Delete(Fetched, true);
             foreach (var model in new[] { "gigaam-v4", "gigaam-v4-stream" })
                 if (Directory.Exists(Path.Combine(Paths.Models, model)))
                     Directory.Delete(Path.Combine(Paths.Models, model), true);
+            for (var left = 20; Directory.Exists(Paths.Voice); left--)
+                try
+                {
+                    Directory.Delete(Paths.Voice, true);
+                }
+                catch (Exception error) when (left > 0 && error is (IOException or UnauthorizedAccessException))
+                {
+                    Thread.Sleep(300);
+                }
             Registry.CurrentUser.DeleteSubKeyTree(AppsKey, false);
             using (var key = Registry.CurrentUser.OpenSubKey(RunKey, true))
                 key?.DeleteValue("VoiceInput", false);

@@ -27,6 +27,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\*.ico;Assets\*.png" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\dictionary.txt" LogicalName="dictionary.txt" />
+    <EmbeddedResource Include="..\voices\*.spk;..\voices\*.rvq;..\voices\*.txt" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup Condition="'$(Extras)' != ''">
     <EmbeddedResource Include="$(Extras)\licenses.txt" LogicalName="licenses.txt" />

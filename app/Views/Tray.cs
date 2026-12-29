@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
+using VoiceInput.Reading;
 using VoiceInput.Speech;
 
 namespace VoiceInput.Views;
@@ -12,7 +13,7 @@ sealed class Tray : IDisposable
     readonly Icon _busy = Load("listening.ico");
     readonly string _hint;
 
-    public Tray(Settings settings, Action toggle, Action restore, Action<bool> reveal, Action changed, Action update, Action exit)
+    public Tray(Settings settings, Action toggle, Action restore, Action<bool> reveal, Action changed, Action update, Action exit, Action read, Action voiced)
     {
         _hint = $"Голосовой ввод, {settings.Hotkey}";
         var menu = new ContextMenuStrip();
@@ -33,6 +34,7 @@ sealed class Tray : IDisposable
         menu.Items.Add(Switch("Убирать слова, сказанные дважды", settings.CleanRepeats, on => settings.CleanRepeats = on));
         menu.Items.Add(Switch("Узнавать вопрос по голосу", settings.AskByVoice, on => settings.AskByVoice = on));
         menu.Items.Add(Switch("Голосом «отправить» нажимать Enter", settings.SendCommand, on => settings.SendCommand = on));
+        menu.Items.Add(Aloud());
         menu.Items.Add(Switch("Запускать вместе с Windows", settings.Autostart, on => settings.Autostart = on));
         menu.Items.Add("Открыть словарь", null, (_, _) =>
         {
@@ -53,6 +55,67 @@ sealed class Tray : IDisposable
             if (e.Button == MouseButtons.Left)
                 reveal(true);
         };
+
+        ToolStripMenuItem Aloud()
+        {
+            var group = new ToolStripMenuItem("Чтение вслух");
+            group.DropDownItems.Add(new ToolStripMenuItem($"Выдели или скопируй текст и нажми {settings.ReadHotkey}") { Enabled = false });
+            group.DropDownItems.Add(Switch("Кнопка «Прочитать» рядом с мышкой", settings.ReadButton, on => settings.ReadButton = on));
+            group.DropDownItems.Add("Прочитать скопированное", null, (_, _) => read());
+            group.DropDownItems.Add(new ToolStripSeparator());
+            var women = new ToolStripMenuItem("Женские голоса");
+            var men = new ToolStripMenuItem("Мужские голоса");
+            var items = new List<(ToolStripMenuItem Item, Voice Voice)>();
+            foreach (var voice in Voices.All)
+            {
+                var item = new ToolStripMenuItem(voice.Name);
+                item.Click += (_, _) =>
+                {
+                    settings.Voice = voice.Id;
+                    Mark();
+                    changed();
+                    voiced();
+                };
+                (voice.Man ? men : women).DropDownItems.Add(item);
+                items.Add((item, voice));
+            }
+            group.DropDownItems.Add(women);
+            group.DropDownItems.Add(men);
+            group.DropDownItems.Add(new ToolStripSeparator());
+            var label = new ToolStripMenuItem { Enabled = false };
+            var slider = new TrackBar
+            {
+                Minimum = 12, Maximum = 40, TickFrequency = 4, SmallChange = 1, LargeChange = 2, Width = 220,
+                Value = (int)Math.Round(settings.ReadSpeed * 20), AccessibleName = "Скорость чтения",
+            };
+            slider.ValueChanged += (_, _) =>
+            {
+                settings.ReadSpeed = slider.Value / 20.0;
+                Name();
+            };
+            group.DropDownItems.Add(label);
+            group.DropDownItems.Add(new ToolStripControlHost(slider) { AutoSize = false, Width = 230, Height = 45 });
+            group.DropDownItems.Add(new ToolStripSeparator());
+            group.DropDownItems.Add("Как произносить слова", null, (_, _) =>
+            {
+                Speakable.Load(new Stress([]));
+                Process.Start(new ProcessStartInfo("notepad.exe", $"\"{Paths.Pronounce}\""));
+            });
+            group.DropDownClosed += (_, _) => settings.Save();
+            Mark();
+            Name();
+            return group;
+
+            void Name() => label.Text = $"Скорость: {settings.ReadSpeed:0.00}";
+
+            void Mark()
+            {
+                var chosen = Voices.Find(settings.Voice);
+                foreach (var (item, voice) in items)
+                    item.Checked = voice == chosen;
+                (women.Checked, men.Checked) = (!chosen.Man, chosen.Man);
+            }
+        }
 
         void FillMicrophones()
         {

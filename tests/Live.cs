@@ -30,6 +30,7 @@ static class Live
         foreach (var shared in new[] { false, true })
             Chats(shared, check).GetAwaiter().GetResult();
         Pulling(check).GetAwaiter().GetResult();
+        Taking(check).GetAwaiter().GetResult();
     }
 
     static async Task Pulling(Action<string, object, object> check)
@@ -77,6 +78,115 @@ static class Live
         {
             Native.GetWindowRect(pill.Dispatcher.Invoke(() => pill.Handle), out var rect);
             return rect;
+        }
+    }
+
+    sealed class Drawn : Control
+    {
+        public Drawn() => SetStyle(ControlStyles.Selectable, true);
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.Control && e.KeyCode == Keys.C && Text.Length > 0)
+                Clipboard.SetText(Text);
+        }
+    }
+
+    static async Task Taking(Action<string, object, object> check)
+    {
+        var ready = new TaskCompletionSource();
+        Form form = null!;
+        TextBox box = null!, secret = null!;
+        Drawn drawn = null!;
+        var thread = new Thread(() =>
+        {
+            form = new Form { Width = 500, Height = 300, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
+            box = new TextBox { Text = "раз два три", Top = 10, Width = 300 };
+            secret = new TextBox { Text = "пароль", Top = 50, Width = 300, UseSystemPasswordChar = true };
+            drawn = new Drawn { Text = "нарисованный текст", Top = 90, Width = 300, Height = 40, BackColor = Color.White };
+            form.Controls.AddRange([box, secret, drawn]);
+            form.Shown += (_, _) => ready.SetResult();
+            Application.Run(form);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await ready.Task;
+        await new Target(form.Invoke(() => form.Handle)).ActivateAsync();
+        form.Invoke(() => Clipboard.SetText("было в буфере"));
+        form.Invoke(Selection.Watch);
+        check("выделенное из поля", "два", await TakeAsync(box, () => box.Select(4, 3)));
+        check("выделенное через копирование", "нарисованный текст", await TakeAsync(drawn, () => { }));
+        check("буфер вернулся", "было в буфере", form.Invoke(Clipboard.GetText));
+        check("ничего не выделено", "", await TakeAsync(drawn, () => drawn.Text = ""));
+        check("буфер не тронут", "было в буфере", form.Invoke(Clipboard.GetText));
+        check("пароль не читает", "", await TakeAsync(secret, secret.SelectAll));
+        form.Invoke(() => Clipboard.SetText("сообщение из чата"));
+        check("пароль рядом со скопированным не читает", "", await TakeAsync(secret, secret.SelectAll));
+        check("только что скопированное", "сообщение из чата", await TakeAsync(drawn, () => { }));
+        check("выделенное важнее скопированного", "раз", await TakeAsync(box, () => box.Select(0, 3)));
+        form.Invoke(() =>
+        {
+            var hidden = new DataObject();
+            hidden.SetText("пароль из хранилища");
+            hidden.SetData("ExcludeClipboardContentFromMonitorProcessing", new byte[] { 1 });
+            Clipboard.SetDataObject(hidden, true);
+        });
+        check("скрытое хранилищем паролей не читает", "", await TakeAsync(drawn, () => { }));
+        var corner = form.Invoke(() => box.PointToScreen(new Point(0, 0)));
+        form.Invoke(() => box.Select(0, 0));
+        await PullAsync(corner.X + 2, corner.Y + 10, 250, 0);
+        await Task.Delay(200);
+        check("выделенное мышкой", "раз два три", await Selection.MarkedAsync());
+        form.Invoke(() => secret.Focus());
+        form.Invoke(secret.SelectAll);
+        check("выделенный пароль не предлагает", "", await Selection.MarkedAsync());
+        form.Invoke(() => box.Focus());
+        var shown = new TaskCompletionSource();
+        Views.ReadButton button = null!;
+        var (asked, stopped) = ("", 0);
+        var second = new Thread(() =>
+        {
+            button = new Views.ReadButton();
+            button.Asked += text =>
+            {
+                asked = text;
+                button.Begin(false);
+            };
+            button.Stopped += () => stopped++;
+            button.Dispatcher.BeginInvoke(shown.SetResult, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            System.Windows.Threading.Dispatcher.Run();
+        });
+        second.SetApartmentState(ApartmentState.STA);
+        second.Start();
+        await shown.Task;
+        button.Dispatcher.Invoke(() => button.Offer("прочитай меня"));
+        await Task.Delay(300);
+        var spot = button.Dispatcher.Invoke(() => button.PointToScreen(new System.Windows.Point(button.ActualWidth / 2, button.ActualHeight / 2)));
+        await PullAsync((int)spot.X, (int)spot.Y, 0, 0);
+        await Task.Delay(300);
+        check("щелчок по «Прочитать»", "прочитай меня", asked);
+        check("фокус остался в поле", (true, false), (form.Invoke(() => box.Focused), button.Dispatcher.Invoke(() => button.IsActive)));
+        check("кнопка стала «Стоп»", (true, true), button.Dispatcher.Invoke(() => (button.IsVisible, button.Reading)));
+        spot = button.Dispatcher.Invoke(() => button.PointToScreen(new System.Windows.Point(button.ActualWidth / 2, button.ActualHeight / 2)));
+        await PullAsync((int)spot.X, (int)spot.Y, 0, 0);
+        await Task.Delay(200);
+        check("щелчок по «Стоп»", 1, stopped);
+        button.Dispatcher.Invoke(button.End);
+        check("после чтения спряталась", false, button.Dispatcher.Invoke(() => button.IsVisible));
+        button.Dispatcher.InvokeShutdown();
+        second.Join();
+        form.Invoke(form.Close);
+        thread.Join();
+
+        async Task<string> TakeAsync(Control control, Action select)
+        {
+            form.Invoke(() =>
+            {
+                control.Focus();
+                select();
+            });
+            await Task.Delay(300);
+            return await form.Invoke(Selection.TakeAsync);
         }
     }
 
