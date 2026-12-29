@@ -1,0 +1,59 @@
+name: Голос
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/voice.yml]
+
+permissions:
+  contents: write
+
+env:
+  SOURCE: f7e9ad57e01b2fb6a3f55785d683e09a19cc0153
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Исходник
+        run: |
+          git clone --filter=blob:none https://github.com/ServeurpersoCom/qwentts.cpp.git engine
+          git -C engine checkout $env:SOURCE
+          git -C engine submodule update --init --recursive --depth 1
+      - name: Vulkan
+        run: |
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP/vulkan.exe" https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe
+          Start-Process "$env:RUNNER_TEMP/vulkan.exe" '--accept-licenses --default-answer --confirm-command install' -Wait
+          $sdk = Get-ChildItem C:/VulkanSDK -Directory | Select-Object -Last 1 -ExpandProperty FullName
+          if (-not $sdk) { throw 'Vulkan SDK не встал' }
+          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+          "$sdk/Bin" >> $env:GITHUB_PATH
+      - name: Сборка
+        run: |
+          cmake -S engine -B engine/build -A x64 -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build engine/build --config Release -j 4 --target qwen-tts ggml-vulkan
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build engine/build --config Release -j 4
+          Get-ChildItem engine/build -Recurse -Include *.exe, *.dll | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200
+          New-Item -ItemType Directory pack | Out-Null
+          $exe = Get-ChildItem engine/build -Recurse -Filter qwen-tts.exe | Select-Object -First 1
+          Copy-Item $exe.FullName pack
+          Get-ChildItem engine/build -Recurse -Filter ggml*.dll | Copy-Item -Destination pack -Force
+          Copy-Item engine/LICENSE pack/LICENSE-qwentts.txt
+          Copy-Item engine/ggml/LICENSE pack/LICENSE-ggml.txt
+          & pack/qwen-tts.exe --help
+          Get-ChildItem pack | Format-Table Name, Length
+          Compress-Archive pack/* voice-engine-win-x64.zip
+          Get-FileHash voice-engine-win-x64.zip | Format-List
+      - uses: actions/upload-artifact@v6
+        with:
+          name: voice-engine
+          path: voice-engine-win-x64.zip
