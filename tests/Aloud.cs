@@ -72,6 +72,25 @@ static class Aloud
             Directory.Delete(folder, true);
         }
         check("незнакомый голос", Voices.First, Voices.Find("нет такого").Id);
+        foreach (var (name, parts, wait) in new (string, (int Time, float Loud)[], int)[]
+        {
+            ("шорох убран", [(90, 0.04f), (400, 0), (600, 0.2f)], 650),
+            ("шорох после щелчка убран", [(20, 0), (80, 0.04f), (300, 0.001f), (600, 0.2f)], 650),
+            ("тишина в начале короче", [(300, 0), (600, 0.2f)], 650),
+            ("речь сразу", [(600, 0.2f)], 600),
+            ("короткое слово цело", [(180, 0.2f), (200, 0), (600, 0.2f)], 980),
+            ("глухой звук в слове цел", [(60, 0.05f), (50, 0), (600, 0.2f)], 710),
+            ("одна тишина", [(100, 0)], 50),
+        })
+        {
+            var line = parts.SelectMany(part => Enumerable.Range(0, part.Time * 24).Select(i => i % 2 == 0 ? part.Loud : -part.Loud)).ToArray();
+            var got = 0;
+            var opening = new Opening(part => got += part.Length);
+            foreach (var part in line.Chunk(777))
+                opening.Add(part);
+            opening.Finish();
+            check("начало фразы: " + name, wait, got / 24);
+        }
         var picker = new VoiceInput.Desktop.Picker();
         var now = DateTime.Now;
         bool Move(bool down, int x, int y, int later) => picker.Selected(down, new() { X = x, Y = y }, now = now.AddMilliseconds(later));

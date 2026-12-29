@@ -40,7 +40,7 @@ static class Selection
     public static async Task<string> MarkedAsync()
     {
         var mouse = Native.GetCursorPos(out var point) ? point : default;
-        var asked = Task.Run(() => Ask() is { Secret: false, Text: "" } ? Under(mouse) : Ask());
+        var asked = Task.Run(() => Ask() is var found && (found.Secret || found.Text.Length > 0) ? found : Under(mouse));
         var (secret, text) = await Task.WhenAny(asked, Task.Delay(1500)) == asked ? await asked : (false, "");
         return secret ? "" : text;
     }
@@ -64,7 +64,7 @@ static class Selection
             or InvalidOperationException or TimeoutException or UnauthorizedAccessException or ArgumentException)
         {
         }
-        return default;
+        return (false, "");
     }
 
     static string Chosen(TextPattern pattern) =>
@@ -101,17 +101,17 @@ static class Selection
         try
         {
             if (AutomationElement.FocusedElement is not { } focused)
-                return default;
+                return (false, "");
             if (focused.Current.IsPassword)
                 return (true, "");
             if (!focused.TryGetCurrentPattern(TextPattern.Pattern, out var found) || found is not TextPattern pattern)
-                return default;
+                return (false, "");
             return (false, Chosen(pattern));
         }
         catch (Exception error) when (error is ElementNotAvailableException or COMException
             or InvalidOperationException or TimeoutException or UnauthorizedAccessException or ArgumentException)
         {
-            return default;
+            return (false, "");
         }
     }
 

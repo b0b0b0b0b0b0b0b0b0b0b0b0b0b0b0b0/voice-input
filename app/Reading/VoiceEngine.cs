@@ -62,8 +62,9 @@ sealed class VoiceEngine : IDisposable
     public async Task SayAsync(string line, Action<float[]> sound)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opening = new Opening(sound);
         lock (_lock)
-            (_line, _sound) = (done, sound);
+            (_line, _sound) = (done, opening.Add);
         try
         {
             if (!Alive)
@@ -76,6 +77,8 @@ sealed class VoiceEngine : IDisposable
                 heard = Interlocked.Read(ref _heard);
                 await Task.Delay(60);
             }
+            lock (_lock)
+                opening.Finish();
         }
         finally
         {
