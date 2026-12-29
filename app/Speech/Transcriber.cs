@@ -173,6 +173,9 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     public static string Lead(string text, bool fresh) =>
         fresh ? text.TrimStart([.. Marks, ' ', '-']) : text.Length == 0 || Sticks(text) ? text : " " + text;
 
+    public static string Ending(string rest, string said) =>
+        rest.Length > 0 ? rest + " " : said.Length > 0 && !char.IsWhiteSpace(said[^1]) ? " " : "";
+
     public static bool Sticks(string text) => text.Length > 0 && (Marks.Contains(text[0]) || text[0] == '-' && text.Length > 1 && char.IsLetter(text[1]));
 
     public void Dispose() => _live.Dispose();

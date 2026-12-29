@@ -427,6 +427,8 @@ sealed class Controller : IDisposable
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         _dictation = null;
         _draft = "";
+        if (_ready.Length == 0 && Transcriber.Ending("", _said) is { Length: > 0 } space)
+            await _desktop.InsertAsync(space);
         if (_ready.Length > 0 && !await FlushAsync())
         {
             Hold("Не получилось вставить. Щёлкни в поле и нажми «Вставить»");

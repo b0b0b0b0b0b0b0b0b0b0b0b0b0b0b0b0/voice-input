@@ -97,6 +97,10 @@ static class Program
         Check("точка липнет", "привет. Пока", Transcriber.Join("привет", ". Пока"));
         Check("дефис липнет", "чуть-чуть", Transcriber.Join("чуть", "-чуть"));
         Check("начало поля без точки", "Пока", Transcriber.Lead(". Пока", true));
+        Check("пробел после диктовки", " ", Transcriber.Ending("", "писать не хочу"));
+        Check("точка с пробелом", ". ", Transcriber.Ending(".", "писать не хочу"));
+        Check("второй пробел не нужен", "", Transcriber.Ending("", "писать не хочу "));
+        Check("ничего не сказано", "", Transcriber.Ending("", ""));
         Check("продолжение", " и пока", Transcriber.Lead("и пока", false));
         Check("названия", "Скачай этот мод с Modrinth", fixer.Fix("Скачай этот мод с модринт"));
         Check("окончание", "Поставь Fabric, а не NeoForge.", fixer.Fix("Поставь Фабрик, а не неофорджа."));

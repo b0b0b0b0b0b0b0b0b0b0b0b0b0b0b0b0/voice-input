@@ -463,11 +463,12 @@ sealed partial class Controller : IDisposable
         if (dictation.Error is not null)
             reason ??= "Распознавание сломалось, подробности в файле errors.log";
         var text = _pill.Text;
-        if (text.Length > 0 && text.All(char.IsPunctuation))
+        if (text.All(char.IsPunctuation))
         {
             await RenewAsync();
-            if (!_fresh && _obstacle == Obstacle.None)
-                Wrote(text, (await _target.ReturnAndInsertAsync(text + " ", false, _pill.Handle)).Sent, false);
+            var tail = Transcriber.Ending(text, _said);
+            if (!_fresh && _obstacle == Obstacle.None && tail.Length > 0 && (text.Length > 0 || Native.GetForegroundWindow() == _target.Window))
+                Wrote(tail, (await _target.ReturnAndInsertAsync(tail, false, _pill.Handle)).Sent, false);
             _pill.Clear();
             text = "";
         }
