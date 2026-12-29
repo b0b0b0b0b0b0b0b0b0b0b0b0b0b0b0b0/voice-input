@@ -1,0 +1,43 @@
+name: Файлы голоса
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/voice-files.yml]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ENGINE: 52517264542
+      WORDS: https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/dictionary
+    steps:
+      - uses: actions/checkout@v7
+      - name: Копия файлов
+        run: |
+          store=app/Reading/VoiceStore.cs
+          source=$(sed -n 's/.*const string Source = "\(.*\)";.*/\1/p' $store)
+          mkdir -p files words
+          gh run download "$ENGINE" -n voice-engine -D files
+          for name in accents omographs yo_words yo_homographs; do
+            curl -fsSL --retry 3 -o "words/$name.json.gz" "$WORDS/$name.json.gz"
+          done
+          python3 voices/stress.py words files/stress.bin
+          for name in qwen-talker-1.7b-base-ru-pruned-Q4_K_M.gguf qwen-tokenizer-12hz-Q8_0.gguf; do
+            curl -fsSL --retry 3 -o "files/$name" "$source$name"
+          done
+          cd files
+          for name in *; do
+            hash=$(sha256sum "$name" | cut -c1-64)
+            grep -q "$hash" "../$store" || { echo "Не та сумма: $name $hash"; exit 1; }
+          done
+          [ "$(ls | wc -l)" = 4 ]
+          curl -fsSL -o LICENSE-qwen3-tts.txt https://raw.githubusercontent.com/QwenLM/Qwen3-TTS/main/LICENSE
+          ls -l
+          gh release create voice-qwen3 * --latest=false --target "$GITHUB_SHA" --title "Голоса для чтения вслух" --notes "Файлы, которые программа скачивает сама. Руками их качать не надо. Модель: [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) с [русскими ударениями](https://huggingface.co/siriusfreak/qwen3-tts-12hz-1.7b-ru-stress-cf) в [сжатой сборке](https://huggingface.co/Igor282/qwen3-tts-12hz-1.7b-ru-pruned-enru-Q4_K_M), Apache 2.0, без изменений. Запускает её [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp), MIT. Словарь ударений собран из [RUAccent](https://huggingface.co/ruaccent/accentuator), MIT. Лицензии MIT лежат внутри архива с движком."
