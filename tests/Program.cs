@@ -35,7 +35,7 @@ static class Program
         Console.OutputEncoding = Encoding.UTF8;
         if (args is ["--read", var text, var voice, var target])
         {
-            Aloud.Speak(text, voice, target);
+            Aloud.Speak(text == "-" ? null : text, voice, target);
             return 0;
         }
         if (args is ["--play", var voices])

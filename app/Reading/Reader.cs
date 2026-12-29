@@ -120,7 +120,7 @@ sealed class Reader(string folder, Func<double> speed, float volume = 1) : IDisp
                     if (_processor)
                         engine.Dispose();
                 }))
-                    await engine.SayAsync(line, sound);
+                    await Question.SayAsync(engine, line, sound, () => _processor || stop.IsCancellationRequested || playing() && Waiting() < Rate * 3 / 2);
                 return;
             }
             catch (Exception) when (stop.IsCancellationRequested)

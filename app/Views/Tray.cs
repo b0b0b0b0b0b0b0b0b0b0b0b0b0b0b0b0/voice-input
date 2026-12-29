@@ -102,6 +102,9 @@ sealed class Tray : IDisposable
                 Process.Start(new ProcessStartInfo("notepad.exe", $"\"{Paths.Pronounce}\""));
             });
             group.DropDownClosed += (_, _) => settings.Save();
+            foreach (var list in new[] { menu, group.DropDown, women.DropDown, men.DropDown })
+                list.Closing += (_, e) => e.Cancel = e.CloseReason == ToolStripDropDownCloseReason.ItemClicked
+                    && new[] { women.DropDown, men.DropDown }.Any(voices => voices.Visible && voices.Bounds.Contains(Cursor.Position));
             Mark();
             Name();
             return group;

@@ -91,6 +91,26 @@ static class Aloud
             opening.Finish();
             check("начало фразы: " + name, wait, got / 24);
         }
+        foreach (var (text, rising, tail) in new[]
+        {
+            ("А ты отдыха\u0301л?", true, 260), ("Ну как тебе э\u0301то?", false, 0), ("Что ска\u0301жешь, выкла\u0301дываем?", true, 540),
+            ("Мод?", true, 260), ("Проверил ли ты?", false, 0), ("Готово.", false, 0), ("Кто-то пришёл?", true, 260),
+        })
+        {
+            check("подъём нужен: " + text, rising, Question.Rising(text));
+            if (rising)
+                check("длина хвоста: " + text, tail, Question.Tail(text));
+        }
+        foreach (var steps in new[] { -5, 0, 7 })
+        {
+            var phase = 0.0;
+            var tone = Enumerable.Range(0, 36000).Select(i =>
+            {
+                phase += 200 * Math.Pow(2, i > 27000 ? steps / 12.0 : 0) / 24000;
+                return (float)(0.2 * Math.Sin(phase * 2 * Math.PI) + 0.1 * Math.Sin(phase * 4 * Math.PI));
+            }).ToArray();
+            check($"подъём измерен: {steps}", true, Math.Abs(Question.Rise(tone, 260) - steps) < 0.6);
+        }
         var picker = new VoiceInput.Desktop.Picker();
         var now = DateTime.Now;
         bool Move(bool down, int x, int y, int later) => picker.Selected(down, new() { X = x, Y = y }, now = now.AddMilliseconds(later));
@@ -148,26 +168,26 @@ static class Aloud
         Console.WriteLine($"память отдана: {!reader.Warm}");
     }
 
-    public static void Speak(string text, string voice, string target)
+    public static void Speak(string? text, string voice, string target)
     {
         if (!VoiceStore.Ready(Paths.Voice))
             VoiceStore.Unpack(Paths.Voice);
-        var lines = Speakable.Load(Stress.Load(Path.Combine(Paths.Voice, "stress.bin"))).Lines(File.ReadAllText(text));
+        var speech = Speakable.Load(Stress.Load(Path.Combine(Paths.Voice, "stress.bin")));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         foreach (var known in voice == "all" ? Voices.All : [Voices.Find(voice)])
         {
             using var engine = new VoiceEngine(Paths.Voice, known, false);
             var sound = new List<float>();
-            foreach (var line in lines)
+            foreach (var line in speech.Lines(text is null ? known.Sample : File.ReadAllText(text)))
             {
                 var (from, first) = (clock.ElapsedMilliseconds, 0L);
                 var before = sound.Count;
-                engine.SayAsync(line, part =>
+                Question.SayAsync(engine, line, part =>
                 {
                     first = first == 0 ? clock.ElapsedMilliseconds - from : first;
                     sound.AddRange(part);
-                }).GetAwaiter().GetResult();
-                Console.WriteLine($"{known.Id}: звук через {first} мс, всё за {clock.ElapsedMilliseconds - from} мс, {(sound.Count - before) / 24000.0:0.0} с: {line}");
+                }, () => false).GetAwaiter().GetResult();
+                Console.WriteLine($"{known.Id}: звук через {first} мс, всё за {clock.ElapsedMilliseconds - from} мс, {(sound.Count - before) / 24000.0:0.0} с{(Question.Rising(line) ? $", подъём {Question.Rise(sound.Skip(before).ToArray(), Question.Tail(line)):+0.0;-0.0}" : "")}: {line}");
                 sound.AddRange(new float[4800]);
             }
             using var file = new NAudio.Wave.WaveFileWriter(Path.Combine(target, $"{known.Id}.wav"), new NAudio.Wave.WaveFormat(24000, 16, 1));

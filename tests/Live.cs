@@ -31,6 +31,7 @@ static class Live
             Chats(shared, check).GetAwaiter().GetResult();
         Pulling(check).GetAwaiter().GetResult();
         Taking(check).GetAwaiter().GetResult();
+        Choosing(check).GetAwaiter().GetResult();
     }
 
     static async Task Pulling(Action<string, object, object> check)
@@ -79,6 +80,63 @@ static class Live
             Native.GetWindowRect(pill.Dispatcher.Invoke(() => pill.Handle), out var rect);
             return rect;
         }
+    }
+
+    static async Task Choosing(Action<string, object, object> check)
+    {
+        var ready = new TaskCompletionSource();
+        var settings = new Settings();
+        var (tried, read) = (0, 0);
+        ContextMenuStrip menu = null!;
+        ToolStripMenuItem group = null!, women = null!;
+        System.Windows.Threading.Dispatcher window = null!;
+        var thread = new Thread(() =>
+        {
+            window = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            using var tray = new Views.Tray(settings, () => { }, () => { }, _ => { }, () => { }, () => { }, () => { }, () => read++, () => tried++);
+            var icon = (NotifyIcon)typeof(Views.Tray).GetField("_icon", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(tray)!;
+            menu = icon.ContextMenuStrip!;
+            group = Item(menu.Items, "Чтение вслух");
+            women = Item(group.DropDownItems, "Женские голоса");
+            window.BeginInvoke(() =>
+            {
+                menu.Show(200, 100);
+                group.ShowDropDown();
+                women.ShowDropDown();
+                ready.SetResult();
+            });
+            System.Windows.Threading.Dispatcher.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await ready.Task;
+        await Task.Delay(500);
+        foreach (var voice in Reading.Voices.All.Where(voice => !voice.Man).Skip(2).Take(2))
+        {
+            await ClickAsync(() => Item(women.DropDownItems, voice.Name));
+            check($"выбран голос: {voice.Name}", voice.Id, settings.Voice);
+            check("меню осталось открытым", (true, true), window.Invoke(() => (menu.Visible, women.DropDown.Visible)));
+        }
+        check("голос отозвался оба раза", 2, tried);
+        await ClickAsync(() => Item(group.DropDownItems, "Прочитать скопированное"));
+        check("обычный пункт закрыл меню", (false, 1), (window.Invoke(() => menu.Visible), read));
+        window.InvokeShutdown();
+        thread.Join();
+
+        async Task ClickAsync(Func<ToolStripMenuItem> find)
+        {
+            var spot = window.Invoke(() =>
+            {
+                var item = find();
+                var place = item.GetCurrentParent()!.RectangleToScreen(item.Bounds);
+                return new Point(place.X + place.Width / 2, place.Y + place.Height / 2);
+            });
+            await PullAsync(spot.X, spot.Y, 0, 0);
+            await Task.Delay(300);
+        }
+
+        static ToolStripMenuItem Item(ToolStripItemCollection items, string name) =>
+            items.OfType<ToolStripMenuItem>().First(item => item.Text == name);
     }
 
     sealed class Drawn : Control

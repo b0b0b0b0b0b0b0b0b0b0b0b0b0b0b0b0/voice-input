@@ -87,23 +87,24 @@ sealed partial class Controller
 
     async Task TryVoiceAsync()
     {
-        if (_state != State.Idle || !VoiceStore.Ready(Paths.Voice))
-            return;
-        var man = Voices.Find(_settings.Voice).Man;
-        await ReadAsync(man ? "Привет. Теперь вслух читаю я. Нравится?" : "Приветик. Теперь вслух читаю я. Нравится?");
+        if (_state == State.Idle)
+            await ReadAsync(Voices.Find(_settings.Voice).Sample, false);
     }
 
-    async Task ReadAsync(string text)
+    async Task ReadAsync(string text, bool button = true)
     {
         if (!VoiceStore.Ready(Paths.Voice) && !await LoadVoiceAsync())
             return;
         var mine = ++_reading;
-        _read.Begin(_reader.Warm);
+        if (button)
+            _read.Begin(_reader.Warm);
+        else
+            _read.End();
         try
         {
             await _reader.ReadAsync(text, Voices.Find(_settings.Voice), () => _pill.Dispatcher.BeginInvoke(() =>
             {
-                if (mine == _reading)
+                if (button && mine == _reading)
                     _read.Started();
             }));
         }
