@@ -66,6 +66,27 @@ static class Native
         public Point Position;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct CursorInfo
+    {
+        public int Size, Flags;
+        public nint Cursor;
+        public Point Position;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")]
+    static extern nint LoadCursorW(nint module, nint name);
+
+    static readonly nint Beam = LoadCursorW(0, 32513);
+
+    public static bool OverText()
+    {
+        var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+        return GetCursorInfo(ref info) && info.Cursor != 0 && info.Cursor == Beam;
+    }
+
     public delegate nint HookProc(int code, nint w, nint l);
 
     [DllImport("user32.dll", SetLastError = true)]

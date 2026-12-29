@@ -15,7 +15,16 @@ static partial class Question
     {
         if (!Rising(line))
         {
-            await engine.SayAsync(line, sound);
+            var said = new List<float>();
+            await engine.SayAsync(line, part =>
+            {
+                if (said.Count < 24000 * 4)
+                    said.AddRange(part);
+                sound(part);
+            });
+            var usual = Heights(said.ToArray()).Where(height => height > 0).Order().ToArray();
+            if (usual.Length > 20)
+                engine.Usual = usual[usual.Length / 2];
             return;
         }
         float[] best = [];
@@ -25,7 +34,7 @@ static partial class Question
             var parts = new List<float>();
             await engine.SayAsync(way(line), parts.AddRange);
             var taken = parts.ToArray();
-            var rise = Rise(taken, Tail(line));
+            var rise = Rise(taken, Tail(line), engine.Usual);
             if (best.Length == 0 || rise > height && taken.Length < best.Length * 1.6 && taken.Length > best.Length * 0.6)
                 (best, height) = (taken, rise);
             if (height >= Enough || enough())
@@ -51,7 +60,7 @@ static partial class Question
         return 120 + 70 * Math.Clamp(letters, 1, 6);
     }
 
-    internal static double Rise(float[] sound, int tail)
+    internal static double Rise(float[] sound, int tail, double usual = 0)
     {
         var heights = Heights(sound);
         var voiced = Enumerable.Range(0, heights.Length).Where(i => heights[i] > 0).ToArray();
@@ -60,8 +69,12 @@ static partial class Question
         var border = voiced[^1] - tail * Rate / 1000 / Step;
         var last = voiced.Where(i => i > border).Select(i => heights[i]).Order().ToArray();
         var before = voiced.Where(i => i <= border).Select(i => heights[i]).Order().ToArray();
-        return before.Length == 0 || last.Length == 0 ? -99
-            : 12 * Math.Log2(last[(int)((last.Length - 1) * 0.85)] / before[before.Length / 2]);
+        if (last.Length == 0)
+            return -99;
+        var top = last[(int)((last.Length - 1) * 0.85)];
+        if (before.Length >= 15)
+            return 12 * Math.Log2(top / before[before.Length / 2]);
+        return usual > 0 ? 12 * Math.Log2(top / usual) : 12 * Math.Log2(top / last[last.Length / 10]) - 4;
     }
 
     static double[] Heights(float[] sound)

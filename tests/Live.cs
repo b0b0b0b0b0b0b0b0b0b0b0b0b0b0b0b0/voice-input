@@ -131,6 +131,10 @@ static class Live
                 var place = item.GetCurrentParent()!.RectangleToScreen(item.Bounds);
                 return new Point(place.X + place.Width / 2, place.Y + place.Height / 2);
             });
+            SetCursorPos(spot.X, spot.Y - 3);
+            await Task.Delay(100);
+            SetCursorPos(spot.X, spot.Y);
+            await Task.Delay(1000);
             await PullAsync(spot.X, spot.Y, 0, 0);
             await Task.Delay(300);
         }
@@ -194,10 +198,25 @@ static class Live
         form.Invoke(() => box.Select(0, 0));
         await PullAsync(corner.X + 2, corner.Y + 10, 250, 0);
         await Task.Delay(200);
-        check("выделенное мышкой", "раз два три", await Selection.MarkedAsync());
+        check("выделенное мышкой", (false, "раз два три"), await Selection.MarkedAsync());
         form.Invoke(() => secret.Focus());
         form.Invoke(secret.SelectAll);
-        check("выделенный пароль не предлагает", "", await Selection.MarkedAsync());
+        check("выделенный пароль не предлагает", (true, ""), await Selection.MarkedAsync());
+        form.Invoke(() => (drawn.Text, drawn.Cursor) = ("сообщение без подсказок", Cursors.IBeam));
+        form.Invoke(() => drawn.Focus());
+        var picker = new Picker();
+        var drawing = form.Invoke(() => drawn.PointToScreen(new Point(0, 0)));
+        var pull = PullAsync(drawing.X + 10, drawing.Y + 15, 200, 0);
+        var noticed = false;
+        while (!pull.IsCompleted || !noticed && await SettledAsync())
+        {
+            Native.GetCursorPos(out var mouse);
+            noticed |= picker.Selected(Native.GetAsyncKeyState(1) < 0, mouse, DateTime.Now, Native.OverText());
+            await Task.Delay(20);
+        }
+        check("потянул по тексту без подсказок", (true, true), (noticed, picker.OverText));
+        check("программа о выделении молчит", (false, ""), await Selection.MarkedAsync());
+        check("текст взят по щелчку", "сообщение без подсказок", await form.Invoke(() => Selection.CopyMarkedAsync(form.Handle)));
         form.Invoke(() => box.Focus());
         var shown = new TaskCompletionSource();
         Views.ReadButton button = null!;
@@ -235,6 +254,12 @@ static class Live
         second.Join();
         form.Invoke(form.Close);
         thread.Join();
+
+        async Task<bool> SettledAsync()
+        {
+            await Task.Delay(20);
+            return Native.GetAsyncKeyState(1) < 0;
+        }
 
         async Task<string> TakeAsync(Control control, Action select)
         {

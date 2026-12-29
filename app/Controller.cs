@@ -70,7 +70,7 @@ sealed partial class Controller : IDisposable
         _pill.CancelClicked += () => Run(CancelAsync);
         _pill.InsertClicked += () => Run(InsertHeldAsync);
         _pill.Frozen += version => _dictation?.Freeze(version);
-        _read.Asked += text => Run(() => ReadAsync(text));
+        _read.Asked += text => Run(() => ReadOfferedAsync(text));
         _read.Stopped += () => _reader.Stop();
         _look.Tick += (_, _) => Look();
         _look.Start();

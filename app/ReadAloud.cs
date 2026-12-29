@@ -10,13 +10,14 @@ namespace VoiceInput;
 sealed partial class Controller
 {
     int _reading;
+    nint _marked;
     string _offered = "";
     DateTime _offeredAt;
 
     void Look()
     {
         Native.GetCursorPos(out var mouse);
-        var selected = _picker.Selected(Native.GetAsyncKeyState(1) < 0, mouse, DateTime.Now);
+        var selected = _picker.Selected(Native.GetAsyncKeyState(1) < 0, mouse, DateTime.Now, Native.OverText());
         var copied = Selection.Watch();
         if (_picker.Pressed && !_read.Covers(mouse))
         {
@@ -31,7 +32,10 @@ sealed partial class Controller
             Offer(Selection.JustCopied());
         }
         else if (selected && !Mine())
-            Run(OfferMarkedAsync);
+        {
+            var over = _picker.OverText;
+            Run(() => OfferMarkedAsync(over));
+        }
     }
 
     static bool Mine()
@@ -40,12 +44,24 @@ sealed partial class Controller
         return process == Environment.ProcessId;
     }
 
-    async Task OfferMarkedAsync()
+    async Task OfferMarkedAsync(bool over)
     {
+        var window = Native.GetForegroundWindow();
         var mine = ++_offer;
         await Task.Delay(120);
-        var text = await Selection.MarkedAsync();
-        if (mine != _offer || _state != State.Idle || text == _offered && DateTime.Now - _offeredAt < TimeSpan.FromSeconds(10))
+        var (secret, text) = await Selection.MarkedAsync();
+        if (secret || mine != _offer || _state != State.Idle)
+            return;
+        if (text.Length == 0)
+        {
+            if (over && Selection.Copyable(window) && Native.GetForegroundWindow() == window)
+            {
+                _marked = window;
+                _read.Offer("");
+            }
+            return;
+        }
+        if (text == _offered && DateTime.Now - _offeredAt < TimeSpan.FromSeconds(10))
             return;
         (_offered, _offeredAt) = (text, DateTime.Now);
         Offer(text);
@@ -55,6 +71,19 @@ sealed partial class Controller
     {
         if (text.Count(char.IsLetter) > 2)
             _read.Offer(text);
+    }
+
+    async Task ReadOfferedAsync(string text)
+    {
+        if (text.Length == 0)
+            text = await Selection.CopyMarkedAsync(_marked);
+        if (text.Length == 0)
+        {
+            _target = Target.Current(_settings.AlwaysToEnd);
+            Notice("Не вижу выделенного. Нажми в программе «Копировать», и кнопка появится снова");
+        }
+        else
+            await ReadAsync(text);
     }
 
     async Task ReadSelectedAsync()

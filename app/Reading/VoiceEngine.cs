@@ -20,6 +20,7 @@ sealed class VoiceEngine : IDisposable
     Action<float[]>? _sound;
 
     public Voice Voice { get; }
+    public double Usual { get; set; }
     public bool Alive => !_gone && !_process.HasExited;
 
     public VoiceEngine(string folder, Voice voice, bool processor)

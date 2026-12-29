@@ -68,7 +68,8 @@ static class Aloud
             var folder = Path.Combine(Path.GetTempPath(), "voice-input-" + voice.Id);
             Voices.Unpack(voice, folder);
             check("голос на месте: " + voice.Name, true, new FileInfo(Path.Combine(folder, "voice.spk")).Length == 8192
-                && new FileInfo(Path.Combine(folder, "voice.rvq")).Length > 500 && File.ReadAllText(Path.Combine(folder, "voice.txt")).Contains(voice.Id == "tsundere" ? "уста" : "слу"));
+                && new FileInfo(Path.Combine(folder, "voice.rvq")).Length > 500 && File.ReadAllText(Path.Combine(folder, "voice.txt")).Contains(voice.Id switch { "tsundere" => "уста", "sukkub-hrip" => "яви", _ => "слу" }));
+            check("своя речь: " + voice.Name, true, voice.Sample.Length > 100 && voice.Sample.Contains('?') && Voices.All.Count(other => other.Sample == voice.Sample) == 1);
             Directory.Delete(folder, true);
         }
         check("незнакомый голос", Voices.First, Voices.Find("нет такого").Id);
@@ -187,7 +188,7 @@ static class Aloud
                     first = first == 0 ? clock.ElapsedMilliseconds - from : first;
                     sound.AddRange(part);
                 }, () => false).GetAwaiter().GetResult();
-                Console.WriteLine($"{known.Id}: звук через {first} мс, всё за {clock.ElapsedMilliseconds - from} мс, {(sound.Count - before) / 24000.0:0.0} с{(Question.Rising(line) ? $", подъём {Question.Rise(sound.Skip(before).ToArray(), Question.Tail(line)):+0.0;-0.0}" : "")}: {line}");
+                Console.WriteLine($"{known.Id}: звук через {first} мс, всё за {clock.ElapsedMilliseconds - from} мс, {(sound.Count - before) / 24000.0:0.0} с{(Question.Rising(line) ? $", подъём {Question.Rise(sound.Skip(before).ToArray(), Question.Tail(line), engine.Usual):+0.0;-0.0}" : "")}: {line}");
                 sound.AddRange(new float[4800]);
             }
             using var file = new NAudio.Wave.WaveFileWriter(Path.Combine(target, $"{known.Id}.wav"), new NAudio.Wave.WaveFormat(24000, 16, 1));

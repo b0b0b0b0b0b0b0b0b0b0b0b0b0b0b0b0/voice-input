@@ -37,13 +37,16 @@ static class Selection
 
     public static string JustCopied() => Hidden() ? "" : Copied();
 
-    public static async Task<string> MarkedAsync()
+    public static async Task<(bool Secret, string Text)> MarkedAsync()
     {
         var mouse = Native.GetCursorPos(out var point) ? point : default;
         var asked = Task.Run(() => Ask() is var found && (found.Secret || found.Text.Length > 0) ? found : Under(mouse));
-        var (secret, text) = await Task.WhenAny(asked, Task.Delay(1500)) == asked ? await asked : (false, "");
-        return secret ? "" : text;
+        return await Task.WhenAny(asked, Task.Delay(800)) == asked ? await asked : (false, "");
     }
+
+    public static bool Copyable(nint window) => window != 0 && !Terminals.Contains(Native.ClassName(window));
+
+    public static Task<string> CopyMarkedAsync(nint window) => Copyable(window) ? CopyAsync(window) : Task.FromResult("");
 
     static (bool Secret, string Text) Under(Native.Point point)
     {
@@ -78,8 +81,7 @@ static class Selection
         var (secret, text) = await Task.WhenAny(asked, Task.Delay(700)) == asked ? await asked : (false, "");
         if (secret || text.Length > 0)
             return text;
-        if (!Terminals.Contains(Native.ClassName(window)))
-            text = await CopyAsync(window);
+        text = await CopyMarkedAsync(window);
         return text.Length == 0 && DateTime.Now - _copied < Fresh && !Hidden() ? Copied() : text;
     }
 
