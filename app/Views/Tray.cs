@@ -12,12 +12,15 @@ sealed class Tray : IDisposable
     readonly Icon _idle = Load("idle.ico");
     readonly Icon _busy = Load("listening.ico");
     readonly string _hint;
+    readonly ToolStripMenuItem _quiet = new("Остановить чтение") { Enabled = false };
 
-    public Tray(Settings settings, Action toggle, Action restore, Action<bool> reveal, Action changed, Action update, Action exit, Action read, Action voiced)
+    public Tray(Settings settings, Action toggle, Action restore, Action<bool> reveal, Action changed, Action update, Action exit, Action read, Action voiced, Action quiet)
     {
         _hint = $"Голосовой ввод, {settings.Hotkey}";
         var menu = new ContextMenuStrip();
         menu.Items.Add($"Начать или закончить диктовку ({settings.Hotkey})", null, (_, _) => toggle());
+        _quiet.Click += (_, _) => quiet();
+        menu.Items.Add(_quiet);
         menu.Items.Add("Вернуть последний текст", null, (_, _) => restore());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Switch("Показывать кнопку", settings.ShowButton, on => settings.ShowButton = on));
@@ -179,6 +182,8 @@ sealed class Tray : IDisposable
         _icon.Icon = on ? _busy : _idle;
         _icon.Text = on ? "Голосовой ввод: микрофон включён" : _hint;
     }
+
+    public void SetReading(bool on) => _quiet.Enabled = on;
 
     public void Tell(string text) => _icon.ShowBalloonTip(5000, "Голосовой ввод", text, ToolTipIcon.Info);
 

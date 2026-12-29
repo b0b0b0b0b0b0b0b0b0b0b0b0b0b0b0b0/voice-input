@@ -26,7 +26,7 @@ sealed partial class Controller : IDisposable
     readonly Hotkey _readKey;
     readonly Reader _reader;
     bool _readTold, _fullScreen;
-    readonly ReadButton _read = new();
+    readonly ReadButton _read;
     readonly Picker _picker = new();
     readonly DispatcherTimer _look = new() { Interval = TimeSpan.FromMilliseconds(40) };
     int _offer;
@@ -56,7 +56,9 @@ sealed partial class Controller : IDisposable
     public Controller()
     {
         _tray = new Tray(_settings, Toggle, Restore, Reveal, SettingsChanged, () => Run(UpdateAsync), () => Application.Current.Shutdown(),
-            () => Run(ReadCopiedAsync), () => Run(TryVoiceAsync));
+            () => Run(ReadCopiedAsync), () => Run(TryVoiceAsync), () => _reader?.Stop());
+        _read = new ReadButton { Home = () => _button.Bounds };
+        _button.LocationChanged += (_, _) => _read.Follow();
         _reader = new Reader(Paths.Voice, () => _settings.ReadSpeed);
         _readKey = new Hotkey(_settings.ReadHotkey, () => Run(ReadSelectedAsync));
         _hotkey = new Hotkey(_settings.Hotkey, Toggle);

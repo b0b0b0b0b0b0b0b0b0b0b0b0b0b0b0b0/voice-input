@@ -16,7 +16,7 @@ static partial class Question
         if (!Rising(line))
         {
             var said = new List<float>();
-            await engine.SayAsync(line, part =>
+            await engine.SayAsync(Ended(line), part =>
             {
                 if (said.Count < 24000 * 4)
                     said.AddRange(part);
@@ -42,6 +42,9 @@ static partial class Question
         }
         sound(best);
     }
+
+    internal static string Ended(string line) =>
+        line.EndsWith('.') ? line.Replace("«", "").Replace("»", "").Replace("\"", "") + " ." : line;
 
     internal static bool Rising(string line)
     {

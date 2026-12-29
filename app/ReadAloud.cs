@@ -125,13 +125,16 @@ sealed partial class Controller
         if (!VoiceStore.Ready(Paths.Voice) && !await LoadVoiceAsync())
             return;
         var mine = ++_reading;
+        var voice = Voices.Find(_settings.Voice);
+        button |= _button.IsVisible;
+        _tray.SetReading(true);
         if (button)
-            _read.Begin(_reader.Warm);
+            _read.Begin(_reader.Warm, voice.Name);
         else
             _read.End();
         try
         {
-            await _reader.ReadAsync(text, Voices.Find(_settings.Voice), () => _pill.Dispatcher.BeginInvoke(() =>
+            await _reader.ReadAsync(text, voice, () => _pill.Dispatcher.BeginInvoke(() =>
             {
                 if (button && mine == _reading)
                     _read.Started();
@@ -147,7 +150,10 @@ sealed partial class Controller
         finally
         {
             if (mine == _reading)
+            {
                 _read.End();
+                _tray.SetReading(false);
+            }
         }
     }
 

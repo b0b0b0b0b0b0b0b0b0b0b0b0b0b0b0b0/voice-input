@@ -17,6 +17,11 @@ sealed class ReadButton : Window
 
     readonly TextBlock _icon = new() { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _label = new() { FontSize = 14, Foreground = Ink, Margin = new(8, 0, 0, 1), VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _voice = new()
+    {
+        FontSize = 12, Foreground = Pill.Solid(Color.FromRgb(0xA8, 0xA8, 0xA8)), Margin = new(0, 0, 0, 3),
+        HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed,
+    };
     readonly DispatcherTimer _away = new() { Interval = TimeSpan.FromSeconds(5) };
     nint _handle;
     string _text = "";
@@ -25,6 +30,7 @@ sealed class ReadButton : Window
     public event Action? Stopped;
 
     public bool Reading { get; private set; }
+    internal Func<Native.Rect> Home { get; init; } = () => default;
 
     public ReadButton()
     {
@@ -33,7 +39,10 @@ sealed class ReadButton : Window
         var body = new Border
         {
             Background = Idle, BorderBrush = Edge, BorderThickness = new(1), CornerRadius = new(16), Padding = new(12, 6, 14, 6), Cursor = Cursors.Hand,
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _icon, _label } },
+            Child = new StackPanel
+            {
+                Children = { _voice, new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { _icon, _label } } },
+            },
         };
         Content = body;
         body.MouseEnter += (_, _) =>
@@ -59,6 +68,7 @@ sealed class ReadButton : Window
             }
         };
         _away.Tick += (_, _) => Leave();
+        SizeChanged += (_, _) => Follow();
         SourceInitialized += (_, _) =>
         {
             _handle = new WindowInteropHelper(this).Handle;
@@ -82,22 +92,55 @@ sealed class ReadButton : Window
         if (Reading)
             return;
         _text = text;
+        _voice.Visibility = Visibility.Collapsed;
         Look("\uE767", "Прочитать");
         ShowAtMouse();
         _away.Stop();
         _away.Start();
     }
 
-    public void Begin(bool warm)
+    public void Begin(bool warm, string voice)
     {
         Reading = true;
         _away.Stop();
-        Look("\uE71A", warm ? "Стоп" : "Готовлю голос");
-        if (!IsVisible)
-            ShowAtMouse();
+        _voice.Text = voice;
+        _voice.Visibility = Visibility.Visible;
+        Look("\uE71A", warm ? "Остановить" : "Готовлю голос");
+        if (Home().Width == 0)
+        {
+            if (!IsVisible)
+                ShowAtMouse();
+            return;
+        }
+        Show();
+        UpdateLayout();
+        Follow();
+        Native.SetWindowPos(_handle, Native.Topmost, 0, 0, 0, 0, Native.NoMove | Native.NoSize | Native.NoActivate);
     }
 
-    public void Started() => Look("\uE71A", "Стоп");
+    public void Started() => Look("\uE71A", "Остановить");
+
+    public void Follow()
+    {
+        if (!Reading || !IsVisible || Home() is not { Width: > 0 } home)
+            return;
+        Native.GetWindowRect(_handle, out var rect);
+        var spot = Under(home, rect.Width, rect.Height, Native.MonitorAt((home.Left + home.Right) / 2, (home.Top + home.Bottom) / 2).Work);
+        Native.Move(_handle, spot.X, spot.Y);
+    }
+
+    internal static Native.Point Under(Native.Rect home, int width, int height, Native.Rect work)
+    {
+        const int gap = 6;
+        var y = home.Bottom + gap;
+        if (y + height > work.Bottom)
+            y = Math.Min(home.Top - gap, work.Bottom) - height;
+        return new()
+        {
+            X = Math.Max(work.Left, Math.Min((home.Left + home.Right - width) / 2, work.Right - width)),
+            Y = Math.Max(work.Top, y),
+        };
+    }
 
     public void End()
     {

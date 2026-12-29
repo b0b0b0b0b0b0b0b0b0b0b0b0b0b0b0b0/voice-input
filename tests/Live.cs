@@ -86,15 +86,17 @@ static class Live
     {
         var ready = new TaskCompletionSource();
         var settings = new Settings();
-        var (tried, read) = (0, 0);
+        var (tried, read, quiet) = (0, 0, 0);
+        Views.Tray bar = null!;
         ContextMenuStrip menu = null!;
         ToolStripMenuItem group = null!, women = null!;
         System.Windows.Threading.Dispatcher window = null!;
         var thread = new Thread(() =>
         {
             window = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-            using var tray = new Views.Tray(settings, () => { }, () => { }, _ => { }, () => { }, () => { }, () => { }, () => read++, () => tried++);
+            using var tray = new Views.Tray(settings, () => { }, () => { }, _ => { }, () => { }, () => { }, () => { }, () => read++, () => tried++, () => quiet++);
             var icon = (NotifyIcon)typeof(Views.Tray).GetField("_icon", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(tray)!;
+            bar = tray;
             menu = icon.ContextMenuStrip!;
             group = Item(menu.Items, "Чтение вслух");
             women = Item(group.DropDownItems, "Женские голоса");
@@ -118,6 +120,22 @@ static class Live
             check("меню осталось открытым", (true, true), window.Invoke(() => (menu.Visible, women.DropDown.Visible)));
         }
         check("голос отозвался оба раза", 2, tried);
+        window.Invoke(() =>
+        {
+            var stop = Item(menu.Items, "Остановить чтение");
+            stop.PerformClick();
+            check("молчит, останавливать нечего", (false, 0), (stop.Enabled, quiet));
+            bar.SetReading(true);
+            stop.PerformClick();
+            check("«Остановить чтение» в меню", (true, 1), (stop.Enabled, quiet));
+        });
+        if (!window.Invoke(() => menu.Visible))
+            window.Invoke(() =>
+            {
+                menu.Show(200, 100);
+                group.ShowDropDown();
+            });
+        await Task.Delay(500);
         await ClickAsync(() => Item(group.DropDownItems, "Прочитать скопированное"));
         check("обычный пункт закрыл меню", (false, 1), (window.Invoke(() => menu.Visible), read));
         window.InvokeShutdown();
@@ -229,7 +247,7 @@ static class Live
             button.Asked += text =>
             {
                 asked = text;
-                button.Begin(false);
+                button.Begin(false, "Эльфийка");
             };
             button.Stopped += () => stopped++;
             button.Dispatcher.BeginInvoke(shown.SetResult, System.Windows.Threading.DispatcherPriority.ApplicationIdle);

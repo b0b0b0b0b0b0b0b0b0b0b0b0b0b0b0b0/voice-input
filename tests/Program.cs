@@ -45,7 +45,7 @@ static class Program
         }
         if (args is ["--menu", var picture])
         {
-            using var tray = new Tray(new Settings(), () => { }, () => { }, _ => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+            using var tray = new Tray(new Settings(), () => { }, () => { }, _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
             var icon = (System.Windows.Forms.NotifyIcon)typeof(Tray).GetField("_icon", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(tray)!;
             var item = icon.ContextMenuStrip!.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().First(entry => entry.Text == "Чтение вслух");
             var women = item.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().First(entry => entry.Text == "Женские голоса");
@@ -481,8 +481,9 @@ static class Program
         Shoot(pulse, 420, Path.Combine(folder, "pulse.png"));
         var read = new ReadButton();
         Shoot(read, 124, Path.Combine(folder, "read.png"));
-        read.Started();
-        Shoot(read, 86, Path.Combine(folder, "stop.png"));
+        read.Begin(true, "Эльфийка, загадочная");
+        Shoot(read, 200, Path.Combine(folder, "stop.png"));
+        read.End();
     }
 
     static void Shoot(Window window, double width, string path)
