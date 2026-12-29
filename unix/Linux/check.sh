@@ -96,7 +96,11 @@ fi
 printf '#!/bin/sh\nexec sudo "$@" --allow-downgrades\n' | sudo tee /usr/local/bin/pkexec >/dev/null
 sudo chmod 755 /usr/local/bin/pkexec
 dist/check/voice-input --update | tee "$out/update.txt"
-sleep 12
+for _ in $(seq 40); do
+	sleep 1
+	[ "$(pgrep -xc voice-input)" = 1 ] && ! kill -0 $app 2>/dev/null && break
+done
+sleep 3
 cat "$data/update.log" | tail -5
 new=$(sed -n 's/^ставлю //p' "$out/update.txt")
 check "обновилась из меню до $new" "[ -n '$new' ] && [ \"\$(dpkg-query -W -f '\${Version}' voice-input)\" = '$new' ]"

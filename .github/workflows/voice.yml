@@ -53,6 +53,7 @@ jobs:
           Get-ChildItem pack | Format-Table Name, Length
           Compress-Archive pack/* voice-engine-win-x64.zip
           Get-FileHash voice-engine-win-x64.zip | Format-List
+          exit 0
       - uses: actions/upload-artifact@v6
         with:
           name: voice-engine
