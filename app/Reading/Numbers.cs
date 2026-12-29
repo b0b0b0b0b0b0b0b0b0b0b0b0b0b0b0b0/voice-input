@@ -25,6 +25,7 @@ static partial class Numbers
     public static string Spell(string text)
     {
         text = Grouped().Replace(text, found => Regex.Replace(found.Value, @"\s", ""));
+        text = Date().Replace(text, Day);
         text = Clock().Replace(text, found => $"{Say(found.Groups[1].Value)} {Part(found.Groups[2].Value)}");
         text = Version().Replace(text, found => string.Join(' ', found.Value.TrimStart('v', 'V').Split('.').Select(Part)));
         text = Decimal().Replace(text, found => $"{Say(found.Groups[1].Value)} и {Part(found.Groups[2].Value)}");
@@ -57,6 +58,19 @@ static partial class Numbers
         if (last == 3)
             return before + "трет" + new[] { "ий", "ьего", "ьем", "ьим" }[ending];
         return before + Stems[last] + (ending == 0 && (last is 2 or 6 or 7 or 8 or 40) ? "ой" : Endings[ending]);
+    }
+
+    static readonly string[] Months =
+        ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
+    static string Day(Match found)
+    {
+        var (day, month, year) = (int.Parse(found.Groups[1].Value), int.Parse(found.Groups[2].Value), found.Groups[3].Value);
+        if (day is 0 or > 31 || month is 0 or > 12)
+            return found.Value;
+        var last = day < 20 || day % 10 == 0 ? day : day % 10;
+        var word = (last == day ? "" : Say(day - last) + " ") + (last == 3 ? "третье" : Stems[last] + "ое");
+        return $"{word} {Months[month - 1]}" + (year.Length == 0 ? "" : $" {Ordinal(int.Parse(year), "года")} года");
     }
 
     static string Part(string digits) =>
@@ -102,6 +116,8 @@ static partial class Numbers
 
     [GeneratedRegex(@"(?<!\d)\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?!\d)")]
     private static partial Regex Grouped();
+    [GeneratedRegex(@"(?<![\p{L}\d.])(\d{1,2})\.(\d{2})\.([12]\d{3})(?![\d.]*\d)(?: ?(?:г\.|года|год)(?!\p{L}))?")]
+    private static partial Regex Date();
     [GeneratedRegex(@"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])")]
     private static partial Regex Clock();
     [GeneratedRegex(@"(?<![\p{L}\d.])[vV]?\d{1,4}(?:\.\d{1,4})+(?![\d])")]

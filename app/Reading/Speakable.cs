@@ -90,7 +90,7 @@ sealed partial class Speakable
 
     internal static string Clean(string text)
     {
-        text = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\u0301", "");
+        text = Chat.Clean(text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\u0301", ""));
         text = Fence().Replace(text, "\n");
         text = Link().Replace(text, "$1");
         text = Address().Replace(text, " ");
