@@ -68,7 +68,7 @@ static class Aloud
             var folder = Path.Combine(Path.GetTempPath(), "voice-input-" + voice.Id);
             Voices.Unpack(voice, folder);
             check("голос на месте: " + voice.Name, true, new FileInfo(Path.Combine(folder, "voice.spk")).Length == 8192
-                && new FileInfo(Path.Combine(folder, "voice.rvq")).Length > 500 && File.ReadAllText(Path.Combine(folder, "voice.txt")).Contains("слу"));
+                && new FileInfo(Path.Combine(folder, "voice.rvq")).Length > 500 && File.ReadAllText(Path.Combine(folder, "voice.txt")).Contains(voice.Id == "tsundere" ? "уста" : "слу"));
             Directory.Delete(folder, true);
         }
         check("незнакомый голос", Voices.First, Voices.Find("нет такого").Id);

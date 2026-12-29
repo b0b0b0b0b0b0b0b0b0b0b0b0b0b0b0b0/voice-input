@@ -12,7 +12,8 @@ static class Voices
     [
         new("hiler", "Хилерша, ласковая", false),
         new("koshka", "Кошкодевочка, лёгкая", false),
-        new("cundere", "Цундере, весёлая", false),
+        new("tsundere", "Цундере, на понтах", false),
+        new("cundere", "Подружка, весёлая", false),
         new("sukkub", "Суккуб, томная", false),
         new("nyasha", "Няша, милая", false),
         new("elf", "Эльфийка, мечтательная", false),
@@ -34,12 +35,14 @@ static class Voices
     public static void Unpack(Voice voice, string folder)
     {
         Directory.CreateDirectory(folder);
+        var resources = typeof(Voices).Assembly;
+        var words = resources.GetManifestResourceInfo(voice.Id + ".txt") is null ? voice.Man ? "man.txt" : "woman.txt" : voice.Id + ".txt";
         foreach (var (name, target) in new[]
         {
-            (voice.Id + ".spk", "voice.spk"), (voice.Id + ".rvq", "voice.rvq"), (voice.Man ? "man.txt" : "woman.txt", "voice.txt"),
+            (voice.Id + ".spk", "voice.spk"), (voice.Id + ".rvq", "voice.rvq"), (words, "voice.txt"),
         })
         {
-            using var source = typeof(Voices).Assembly.GetManifestResourceStream(name)!;
+            using var source = resources.GetManifestResourceStream(name)!;
             using var file = File.Create(Path.Combine(folder, target));
             source.CopyTo(file);
         }
