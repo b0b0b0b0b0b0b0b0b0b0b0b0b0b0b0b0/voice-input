@@ -8,7 +8,6 @@ sealed class Picker
     DateTime _pressed;
     bool _down;
     int _clicks;
-    bool _over;
 
     public bool Pressed { get; private set; }
     public bool OverText { get; private set; }
@@ -19,8 +18,9 @@ sealed class Picker
         var lifted = !down && _down;
         _down = down;
         if (Pressed)
-            _over = text;
-        OverText = _over;
+            OverText = false;
+        if (down)
+            OverText |= text;
         if (Pressed)
         {
             _clicks = now - _pressed < TimeSpan.FromMilliseconds(500) && Near(mouse, _last) ? _clicks + 1 : 1;

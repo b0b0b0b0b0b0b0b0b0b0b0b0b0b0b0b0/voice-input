@@ -207,14 +207,16 @@ static class Live
         var picker = new Picker();
         var drawing = form.Invoke(() => drawn.PointToScreen(new Point(0, 0)));
         var pull = PullAsync(drawing.X + 10, drawing.Y + 15, 200, 0);
-        var noticed = false;
+        var (noticed, hidden) = (false, true);
         while (!pull.IsCompleted || !noticed && await SettledAsync())
         {
             Native.GetCursorPos(out var mouse);
             noticed |= picker.Selected(Native.GetAsyncKeyState(1) < 0, mouse, DateTime.Now, Native.OverText());
+            hidden &= Native.CursorHidden();
             await Task.Delay(20);
         }
-        check("потянул по тексту без подсказок", (true, true), (noticed, picker.OverText));
+        Console.WriteLine($"курсор на этой машине виден: {!hidden}");
+        check("потянул по тексту без подсказок", (true, !hidden), (noticed, picker.OverText));
         check("программа о выделении молчит", (false, ""), await Selection.MarkedAsync());
         check("текст взят по щелчку", "сообщение без подсказок", await form.Invoke(() => Selection.CopyMarkedAsync(form.Handle)));
         form.Invoke(() => box.Focus());

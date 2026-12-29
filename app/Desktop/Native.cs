@@ -81,6 +81,12 @@ static class Native
 
     static readonly nint Beam = LoadCursorW(0, 32513);
 
+    public static bool CursorHidden()
+    {
+        var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+        return !GetCursorInfo(ref info) || info.Cursor == 0;
+    }
+
     public static bool OverText()
     {
         var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };

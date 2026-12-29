@@ -115,6 +115,11 @@ static class Aloud
         var picker = new VoiceInput.Desktop.Picker();
         var now = DateTime.Now;
         bool Move(bool down, int x, int y, int later) => picker.Selected(down, new() { X = x, Y = y }, now = now.AddMilliseconds(later));
+        picker.Selected(true, new() { X = 5, Y = 5 }, now, false);
+        picker.Selected(true, new() { X = 90, Y = 5 }, now, true);
+        check("мышь: палочка появилась по дороге", (true, true), (picker.Selected(false, new() { X = 90, Y = 5 }, now, false), picker.OverText));
+        picker.Selected(true, new() { X = 5, Y = 5 }, now, false);
+        check("мышь: тянет не текст", (true, false), (picker.Selected(false, new() { X = 90, Y = 5 }, now, true), picker.OverText));
         bool Click(int later) => Move(true, 50, 50, later) | Move(false, 51, 50, 40);
         check("мышь: простой щелчок", false, Click(1000));
         check("мышь: двойной щелчок", false, Click(100));
