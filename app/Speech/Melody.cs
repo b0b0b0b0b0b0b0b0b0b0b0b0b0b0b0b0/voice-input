@@ -11,7 +11,7 @@ static partial class Melody
     const int Longest = MelFrames.Rate / 65;
     const int Last = 150;
     const int Climb = 25;
-    const int Words = 8;
+    const int Words = 5;
     const float Jump = 9.5f;
 
     [GeneratedRegex(@"[^.!?…]+$")]

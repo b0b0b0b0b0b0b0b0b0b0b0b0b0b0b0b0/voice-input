@@ -1,6 +1,8 @@
+using System.Text.RegularExpressions;
+
 namespace VoiceInput.Speech;
 
-sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = false) : IDisposable
+sealed partial class Transcriber(SpeechModel model, bool eager = false, bool curious = false) : IDisposable
 {
     const int HardLimit = 1500;
     const int Tail = 8;
@@ -25,7 +27,7 @@ sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = f
     int _sent;
     bool _spoken;
     List<float[]> _before = [];
-    string _mark = "";
+    string _mark = "", _last = "";
     bool _asked;
 
     public string Draft => model.Vocabulary.Decode(_tokens);
@@ -64,7 +66,7 @@ sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = f
     {
         Trim(_live.Frames);
         _before = [];
-        _mark = "";
+        _mark = _last = "";
         _asked = false;
     }
 
@@ -115,15 +117,15 @@ sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = f
     string Read(List<float[]> mel)
     {
         var (mark, tokens) = Together(mel) ?? (_mark, model.Tokens(mel));
-        var asked = curious && Ask(tokens, mel.Count);
         var text = model.Vocabulary.Decode(tokens).TrimStart([.. Marks, ' ']);
         if (text.Length == 0 || Knock(text, mel))
             return "";
+        var alone = curious && _before.Count == 0;
         _before = mel.Count > Memory ? mel.GetRange(mel.Count - Memory, Memory) : [.. mel];
+        (mark, text) = Question(_last, _mark, mark, text);
         (var body, _mark) = Split(text);
-        if (_asked && mark == ".")
-            mark = "?";
-        _asked = asked;
+        _last = body;
+        _asked = alone && Melody.Asks(body, Heard(mel.Count));
         return Join(mark, body);
     }
 
@@ -133,28 +135,30 @@ sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = f
         return (body, text[body.Length..].Trim().Split(' ')[0]);
     }
 
-    bool Ask(List<Token> tokens, int frames)
+    internal static (string Mark, string Text) Question(string before, string heard, string mark, string text)
     {
-        var sound = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sound);
-        sound = sound[..Math.Min(sound.Length, frames * MelFrames.Rate / 100)];
-        const int Step = SpeechModel.MelPerFrame * MelFrames.Rate / 100;
-        var (asked, first) = (false, 0);
-        for (var i = 0; i <= tokens.Count; i++)
-        {
-            if (i < tokens.Count && !model.Vocabulary.Ends(tokens[i]))
-                continue;
-            if (i > first)
-            {
-                var from = Math.Clamp((tokens[first].Frame - 4) * Step, 0, sound.Length);
-                var to = Math.Clamp((tokens[i - 1].Frame + 6) * Step, from, sound.Length);
-                asked = Melody.Asks(model.Vocabulary.Decode(tokens.GetRange(first, i - first)), sound[from..to]);
-                if (asked && i < tokens.Count && model.Vocabulary.Question is { } mark && model.Vocabulary.Decode([tokens[i]]) == ".")
-                    tokens[i] = tokens[i] with { Id = mark };
-            }
-            first = i + 1;
-        }
-        return asked;
+        if (heard != "?" || mark == "?")
+            return (mark, text);
+        if (mark is "." or "...")
+            return ("?", text);
+        if (mark is not ("" or ","))
+            return (mark, text);
+        if (Sentence().Match(before).Value.Trim() is { Length: > 0 } asked && !asked.Contains(' '))
+            return ("?", char.ToUpper(text[0]) + text[1..]);
+        var end = End().Match(text);
+        if (!end.Success)
+            return (mark, text + "?");
+        return (mark, end.Value is "." or "..." ? text[..end.Index] + "?" + text[(end.Index + end.Length)..] : text);
     }
+
+    [GeneratedRegex(@"[^.!?…]*$")]
+    private static partial Regex Sentence();
+
+    [GeneratedRegex(@"[.!?…]+(?=\s|$)")]
+    private static partial Regex End();
+
+    ReadOnlySpan<float> Heard(int frames) =>
+        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sound)[..Math.Min(_sound.Count, frames * MelFrames.Rate / 100)];
 
     bool Knock(string text, List<float[]> mel)
     {

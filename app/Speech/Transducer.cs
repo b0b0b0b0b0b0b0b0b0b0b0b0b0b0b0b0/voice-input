@@ -20,13 +20,9 @@ sealed class Vocabulary
             _pieces[int.Parse(line[(cut + 1)..])] = line[..cut];
         }
         Blank = _pieces.Length - 1;
-        Question = Array.IndexOf(_pieces, "?") is var mark && mark >= 0 ? mark : null;
     }
 
     public int Blank { get; }
-    public int? Question { get; }
-
-    public bool Ends(Token token) => _pieces[token.Id].Trim('\u2581') is "." or "?" or "!" or "...";
 
     public bool StartsWord(Token token) => _pieces[token.Id].Length > 1 && _pieces[token.Id][0] == '\u2581' && char.IsLetterOrDigit(_pieces[token.Id][1])
         || _pieces[token.Id] is "\u2581" or "-";
