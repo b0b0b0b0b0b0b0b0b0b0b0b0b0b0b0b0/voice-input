@@ -113,6 +113,7 @@ sealed class Dictation
             using var transcriber = new Transcriber(_model(), _eager, _curious);
             var version = 0;
             var last = "";
+            var before = "";
             foreach (var item in _queue.GetConsumingEnumerable())
             {
                 if (_cancelled)
@@ -121,10 +122,10 @@ sealed class Dictation
                 {
                     transcriber.Drop();
                     version = item.Version;
-                    last = "";
+                    last = before = "";
                     continue;
                 }
-                var ready = _fixer.Fix(transcriber.Feed(item.Samples));
+                var ready = Follow(_fixer.Fix(transcriber.Feed(item.Samples)));
                 var draft = _fixer.Fix(transcriber.Draft);
                 _silentFrames = transcriber.SilentFrames;
                 if (ready.Length == 0 && draft == last)
@@ -132,8 +133,17 @@ sealed class Dictation
                 last = draft;
                 _update(new Update(version, ready, draft));
             }
+
+            string Follow(string text)
+            {
+                if (_fixer.Clean)
+                    text = Stammer.Follow(before, text);
+                before = text.Length > 0 ? text : before;
+                return text;
+            }
+
             if (!_cancelled)
-                _update(new Update(version, _fixer.Fix(transcriber.Finish()), ""));
+                _update(new Update(version, Follow(_fixer.Fix(transcriber.Finish())), ""));
         }
         catch (Exception error)
         {

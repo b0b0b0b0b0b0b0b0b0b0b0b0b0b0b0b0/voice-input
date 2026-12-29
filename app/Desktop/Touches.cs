@@ -73,6 +73,7 @@ sealed class Touches(nint window)
     }
 
     public void Settle() => Acted = false;
+    public bool Entered => _entered;
 
     public bool TakeEntered()
     {
@@ -102,7 +103,7 @@ sealed class Touches(nint window)
             OverWindow();
         foreach (var key in Typing)
             Native.GetAsyncKeyState(key);
-        Native.GetAsyncKeyState(0x0D);
+        _entered |= (Native.GetAsyncKeyState(0x0D) & 0x8001) != 0 && Native.GetForegroundWindow() == window;
         Moved = false;
     }
 }

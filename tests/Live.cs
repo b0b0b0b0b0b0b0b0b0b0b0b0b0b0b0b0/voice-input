@@ -172,6 +172,8 @@ static class Live
             keybd_event(0x0D, 0x1C, 2, 0);
             await WatchAsync(target);
             check($"{kind}: отправленное ушло", "", Text(first));
+            check($"{kind}: хвост старого текста не вставлен", InsertResult.Emptied, (await target.InsertAsync(". хвост", false)).Result);
+            check($"{kind}: поле осталось пустым", "", Text(first));
             check($"{kind}: Enter замечен, точка не нужна", true, await target.EmptiedAsync());
             check($"{kind}: замечен один раз", false, await target.EmptiedAsync());
             await target.InsertAsync("четыре", false);

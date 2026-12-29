@@ -7,7 +7,7 @@ namespace VoiceInput.Desktop;
 
 enum Obstacle { None, Password, Elevated, Game }
 
-enum InsertResult { Done, WindowChanged, KeysHeld, Failed, Password, FieldLost, ChatChanged }
+enum InsertResult { Done, WindowChanged, KeysHeld, Failed, Password, FieldLost, ChatChanged, Emptied }
 
 readonly record struct InsertReport(InsertResult Result, int Sent);
 
@@ -111,6 +111,8 @@ sealed class Target(nint window, params string[] toEnd)
         else
             (_away, _jumped, _chosen) = (_away || _chat || (_web && Sane(_place)), true, null);
     }
+
+    public void ForgetEntered() => _touches.TakeEntered();
 
     public async Task<bool> EmptiedAsync()
     {
@@ -336,6 +338,9 @@ sealed class Target(nint window, params string[] toEnd)
                 return new(InsertResult.Failed, 0);
             await Task.Delay(60);
         }
+        Watch();
+        if (_touches.Entered)
+            return new(InsertResult.Emptied, 0);
         for (var start = 0; start < text.Length;)
         {
             var end = Math.Min(text.Length, start + 40);
@@ -358,6 +363,8 @@ sealed class Target(nint window, params string[] toEnd)
                 Send([Key(0x0D, false), Key(0x0D, true)]);
         }
         _touches.Forget();
+        if (text.Contains('\n'))
+            _touches.TakeEntered();
         _ = NoteAsync();
         return new(InsertResult.Done, text.Length);
     }

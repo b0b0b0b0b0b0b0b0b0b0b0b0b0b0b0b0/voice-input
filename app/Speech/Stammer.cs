@@ -37,6 +37,15 @@ static partial class Stammer
 
     public static string Single(string text) => Twice().Replace(text, "$1");
 
+    public static string Follow(string before, string text)
+    {
+        if (Words().Matches(before) is not [.., var last] || last.Index + last.Length < before.TrimEnd().Length
+            || Words().Match(text) is not { Success: true, Index: 0 } first)
+            return text;
+        var (old, next) = (new Word("", last.Value).Plain, new Word("", first.Value).Plain);
+        return old == next && !Doubled.Contains(next) && !char.IsDigit(next[0]) ? text[first.Length..].TrimStart() : text;
+    }
+
     public static string Clean(string text)
     {
         var words = new List<Word>();

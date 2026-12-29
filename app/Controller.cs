@@ -362,6 +362,11 @@ sealed partial class Controller : IDisposable
         try
         {
             report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+            if (report.Result == InsertResult.Emptied)
+            {
+                full = await LeadAsync(text);
+                report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+            }
         }
         finally
         {
@@ -383,7 +388,9 @@ sealed partial class Controller : IDisposable
 
     async Task RenewAsync()
     {
-        if (!_fresh && await _target.EmptiedAsync())
+        if (_fresh)
+            _target.ForgetEntered();
+        else if (await _target.EmptiedAsync())
             (_fresh, _torn) = (true, false);
     }
 
@@ -530,6 +537,13 @@ sealed partial class Controller : IDisposable
         if (full.Length > 0 && !enter)
             full += " ";
         var report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+        if (report.Result == InsertResult.Emptied)
+        {
+            full = await LeadAsync(text);
+            if (full.Length > 0 && !enter)
+                full += " ";
+            report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+        }
         Wrote(full, report.Sent, enter);
         if (report.Result == InsertResult.Done)
         {

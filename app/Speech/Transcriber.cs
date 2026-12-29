@@ -114,21 +114,47 @@ sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = f
 
     string Read(List<float[]> mel)
     {
-        var (mark, text) = Together(mel) ?? (_mark, model.Recognize(mel));
-        text = text.TrimStart([.. Marks, ' ']);
+        var (mark, tokens) = Together(mel) ?? (_mark, model.Tokens(mel));
+        var asked = curious && Ask(tokens, mel.Count);
+        var text = model.Vocabulary.Decode(tokens).TrimStart([.. Marks, ' ']);
         if (text.Length == 0 || Knock(text, mel))
             return "";
         _before = mel.Count > Memory ? mel.GetRange(mel.Count - Memory, Memory) : [.. mel];
-        var body = text.TrimEnd(Marks.ToCharArray());
-        _mark = text[body.Length..];
+        (var body, _mark) = Split(text);
         if (_asked && mark == ".")
             mark = "?";
-        _asked = curious && Melody.Asks(body, Heard(mel.Count));
+        _asked = asked;
         return Join(mark, body);
     }
 
-    ReadOnlySpan<float> Heard(int frames) =>
-        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sound)[..Math.Min(_sound.Count, frames * MelFrames.Rate / 100)];
+    internal static (string Body, string Mark) Split(string text)
+    {
+        var body = text.TrimEnd([.. Marks, ' ']);
+        return (body, text[body.Length..].Trim().Split(' ')[0]);
+    }
+
+    bool Ask(List<Token> tokens, int frames)
+    {
+        var sound = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sound);
+        sound = sound[..Math.Min(sound.Length, frames * MelFrames.Rate / 100)];
+        const int Step = SpeechModel.MelPerFrame * MelFrames.Rate / 100;
+        var (asked, first) = (false, 0);
+        for (var i = 0; i <= tokens.Count; i++)
+        {
+            if (i < tokens.Count && !model.Vocabulary.Ends(tokens[i]))
+                continue;
+            if (i > first)
+            {
+                var from = Math.Clamp((tokens[first].Frame - 4) * Step, 0, sound.Length);
+                var to = Math.Clamp((tokens[i - 1].Frame + 6) * Step, from, sound.Length);
+                asked = Melody.Asks(model.Vocabulary.Decode(tokens.GetRange(first, i - first)), sound[from..to]);
+                if (asked && i < tokens.Count && model.Vocabulary.Question is { } mark && model.Vocabulary.Decode([tokens[i]]) == ".")
+                    tokens[i] = tokens[i] with { Id = mark };
+            }
+            first = i + 1;
+        }
+        return asked;
+    }
 
     bool Knock(string text, List<float[]> mel)
     {
@@ -142,21 +168,22 @@ sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = f
 
     static float Loudest(List<float[]> mel) => mel.Max(frame => frame.Average());
 
-    (string Mark, string Text)? Together(List<float[]> mel)
+    (string Mark, List<Token> Tokens)? Together(List<float[]> mel)
     {
         if (_before.Count == 0)
             return null;
-        var (left, right) = Closer(_before, mel);
+        var (left, right, skipped) = Closer(_before, mel);
         var tokens = model.Tokens([.. left, .. right]);
         var border = left.Count / SpeechModel.MelPerFrame;
         var split = tokens.FindIndex(token => token.Frame >= border - 1 && model.Vocabulary.StartsWord(token));
         if (split <= 0)
             return null;
         var known = model.Vocabulary.Decode(tokens.Take(split));
-        return (known[known.TrimEnd(Marks.ToCharArray()).Length..], model.Vocabulary.Decode(tokens.Skip(split)));
+        var shift = skipped / SpeechModel.MelPerFrame - border;
+        return (Split(known).Mark, [.. tokens.Skip(split).Select(token => token with { Frame = token.Frame + shift })]);
     }
 
-    static (List<float[]> Left, List<float[]> Right) Closer(List<float[]> left, List<float[]> right)
+    static (List<float[]> Left, List<float[]> Right, int Skipped) Closer(List<float[]> left, List<float[]> right)
     {
         var all = left.Concat(right).Select(frame => frame.Average()).Order().ToArray();
         var (floor, voice) = (all[all.Length / 20], all[all.Length * 9 / 10]);
@@ -166,7 +193,7 @@ sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = f
         end = Math.Min(left.Count, end + Breath);
         start = Math.Max(0, start - Breath);
         end -= end % SpeechModel.MelPerFrame;
-        return (left.GetRange(0, end), right.GetRange(start, right.Count - start));
+        return (left.GetRange(0, end), right.GetRange(start, right.Count - start), start);
     }
 
     void Trim(int frame)
