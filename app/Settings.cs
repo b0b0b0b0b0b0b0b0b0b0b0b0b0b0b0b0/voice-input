@@ -30,6 +30,7 @@ sealed class Settings
     public bool WriteAtOnce { get; set; } = true;
     public bool Autostart { get; set; } = !Paths.Portable;
     public bool CleanRepeats { get; set; } = true;
+    public bool AskByVoice { get; set; }
     public bool SendCommand { get; set; }
     public string[] AlwaysToEnd { get; set; } =
         ["Telegram", "AyuGram", "64Gram", "Discord", "DiscordPTB", "DiscordCanary", "Vesktop", "WhatsApp"];

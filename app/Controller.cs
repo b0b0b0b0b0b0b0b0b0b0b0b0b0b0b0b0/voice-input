@@ -320,7 +320,7 @@ sealed partial class Controller : IDisposable
             {
                 if (ReferenceEquals(_dictation, mine))
                     _pill.Apply(update);
-            }), _atOnce, true, _settings.Microphone);
+            }), _atOnce, true, _settings.Microphone, _settings.AskByVoice);
             _dictation = mine;
         }
         catch (Exception error)

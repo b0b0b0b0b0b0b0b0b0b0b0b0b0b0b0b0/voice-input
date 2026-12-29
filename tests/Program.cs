@@ -101,6 +101,12 @@ static class Program
         Check("точка с пробелом", ". ", Transcriber.Ending(".", "писать не хочу"));
         Check("второй пробел не нужен", "", Transcriber.Ending("", "писать не хочу "));
         Check("ничего не сказано", "", Transcriber.Ending("", ""));
+        Check("ровный голос не вопрос", false, Melody.Asks("Черняш обновился", Sing(120, 120)));
+        Check("голос подскочил", true, Melody.Asks("Черняш обновился", Sing(100, 200)));
+        Check("голос упал", false, Melody.Asks("Черняш обновился", Sing(200, 100)));
+        Check("длинная фраза не вопрос", false, Melody.Asks("Раз два три четыре пять шесть семь восемь девять", Sing(100, 200)));
+        Check("вопрос по словам", true, Melody.Asks("Понял. А почему он лагает", []));
+        Check("почему-то не вопрос", false, Melody.Asks("Почему-то он не работает", []));
         Check("продолжение", " и пока", Transcriber.Lead("и пока", false));
         Check("названия", "Скачай этот мод с Modrinth", fixer.Fix("Скачай этот мод с модринт"));
         Check("окончание", "Поставь Fabric, а не NeoForge.", fixer.Fix("Поставь Фабрик, а не неофорджа."));
@@ -360,6 +366,17 @@ static class Program
         }
     }
 
+    static float[] Sing(double from, double to)
+    {
+        var (sound, phase) = (new float[16000], 0.0);
+        for (var i = 0; i < sound.Length; i++)
+        {
+            phase += 2 * Math.PI * (i < 8000 ? from : i < 11000 ? from + (to - from) * (i - 8000) / 3000 : to) / 16000;
+            sound[i] = (float)(0.1 * Math.Sin(phase) + 0.05 * Math.Sin(2 * phase));
+        }
+        return sound;
+    }
+
     static void Carets()
     {
         using var form = new System.Windows.Forms.Form
@@ -462,11 +479,13 @@ static class Program
             if (Environment.GetEnvironmentVariable("PAUSES") is { } pause)
                 samples = Hesitate(samples, (int)(double.Parse(pause, System.Globalization.CultureInfo.InvariantCulture) * 16000));
             var text = "";
-            var dictation = new Dictation(() => model, fixer, update => text = update.Ready.Length > 0 ? text + "|" + update.Ready : text, true, false);
+            var dictation = new Dictation(() => model, fixer, update => text = update.Ready.Length > 0 ? text + "|" + update.Ready : text, true, false, "", Environment.GetEnvironmentVariable("ASK") is not null);
             foreach (var part in samples.Chunk(960))
                 dictation.Push(part);
             watch.Restart();
             dictation.FinishAsync().GetAwaiter().GetResult();
+            if (Environment.GetEnvironmentVariable("ASK") is not null)
+                Console.WriteLine($"подъём {Melody.Rise(samples):F1}");
             Check($"{Path.GetFileNameWithoutExtension(file)} без сбоя", null, dictation.Error);
             Console.WriteLine($"   {samples.Length / 16000.0:F0} с речи за {watch.ElapsedMilliseconds} мс: {text}");
         }

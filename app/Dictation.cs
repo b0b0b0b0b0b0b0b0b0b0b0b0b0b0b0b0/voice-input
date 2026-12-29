@@ -30,18 +30,20 @@ sealed class Dictation
     readonly WordFixer _fixer;
     readonly Action<Update> _update;
     readonly bool _eager;
+    readonly bool _curious;
     readonly Microphone? _microphone;
     volatile bool _cancelled;
     float _level = -1;
     volatile int _silentFrames;
     readonly Ear _ear = new();
 
-    public Dictation(Func<SpeechModel> model, WordFixer fixer, Action<Update> update, bool eager, bool microphone = true, string device = "")
+    public Dictation(Func<SpeechModel> model, WordFixer fixer, Action<Update> update, bool eager, bool microphone = true, string device = "", bool curious = false)
     {
         _model = model;
         _fixer = fixer;
         _update = update;
         _eager = eager;
+        _curious = curious;
         if (microphone)
             _microphone = new Microphone(device, Push, error =>
             {
@@ -108,7 +110,7 @@ sealed class Dictation
     {
         try
         {
-            using var transcriber = new Transcriber(_model(), _eager);
+            using var transcriber = new Transcriber(_model(), _eager, _curious);
             var version = 0;
             var last = "";
             foreach (var item in _queue.GetConsumingEnumerable())

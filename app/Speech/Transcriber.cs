@@ -1,6 +1,6 @@
 namespace VoiceInput.Speech;
 
-sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
+sealed class Transcriber(SpeechModel model, bool eager = false, bool curious = false) : IDisposable
 {
     const int HardLimit = 1500;
     const int Tail = 8;
@@ -20,11 +20,13 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     readonly SpeechModel.Live _live = model.OpenLive();
     readonly List<float[]> _segment = [];
     readonly List<Token> _tokens = [];
+    readonly List<float> _sound = [];
     int _start;
     int _sent;
     bool _spoken;
     List<float[]> _before = [];
     string _mark = "";
+    bool _asked;
 
     public string Draft => model.Vocabulary.Decode(_tokens);
     public int SilentFrames { get; private set; }
@@ -32,6 +34,8 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
     public string Feed(ReadOnlySpan<float> samples)
     {
         _segment.AddRange(_mel.Push(samples));
+        if (curious)
+            _sound.AddRange(samples);
         var ready = "";
         while (_segment.Count - _sent >= SpeechModel.ChunkMel)
         {
@@ -48,9 +52,11 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
         var text = _tokens.Count > 0 || !_spoken && _segment.Count is > 30 and < 300 ? Read(_segment) : "";
         _segment.Clear();
         _tokens.Clear();
+        _sound.Clear();
         _sent = 0;
-        text += _mark;
+        text += _asked && _mark is ("" or ".") ? "?" : _mark;
         _mark = "";
+        _asked = false;
         return text;
     }
 
@@ -59,6 +65,7 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
         Trim(_live.Frames);
         _before = [];
         _mark = "";
+        _asked = false;
     }
 
     void Step(int count)
@@ -114,8 +121,14 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
         _before = mel.Count > Memory ? mel.GetRange(mel.Count - Memory, Memory) : [.. mel];
         var body = text.TrimEnd(Marks.ToCharArray());
         _mark = text[body.Length..];
+        if (_asked && mark == ".")
+            mark = "?";
+        _asked = curious && Melody.Asks(body, Heard(mel.Count));
         return Join(mark, body);
     }
+
+    ReadOnlySpan<float> Heard(int frames) =>
+        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sound)[..Math.Min(_sound.Count, frames * MelFrames.Rate / 100)];
 
     bool Knock(string text, List<float[]> mel)
     {
@@ -162,6 +175,7 @@ sealed class Transcriber(SpeechModel model, bool eager = false) : IDisposable
         if (count <= 0)
             return;
         _segment.RemoveRange(0, count);
+        _sound.RemoveRange(0, Math.Min(_sound.Count, count * MelFrames.Rate / 100));
         _sent -= count;
         _start = frame;
         _tokens.RemoveAll(token => token.Frame < frame);

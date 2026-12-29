@@ -106,6 +106,7 @@ sealed class Controller : IDisposable
             _desktop.SetAutostart(on);
         });
         Switch("Убирать слова, сказанные дважды", () => _settings.CleanRepeats, on => _settings.CleanRepeats = on);
+        Switch("Узнавать вопрос по голосу", () => _settings.AskByVoice, on => _settings.AskByVoice = on);
         Add("Открыть словарь", () =>
         {
             WordFixer.Load();
@@ -342,7 +343,7 @@ sealed class Controller : IDisposable
                 _draft = update.Draft;
                 if (_state == State.Listening)
                     Show(_trouble, true, _done, _cancel);
-            }), true, true, _settings.Microphone);
+            }), true, true, _settings.Microphone, _settings.AskByVoice);
             _dictation = mine;
             _deaf = false;
             if (mine.Missing)
