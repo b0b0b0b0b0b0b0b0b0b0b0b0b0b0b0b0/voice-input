@@ -12,10 +12,23 @@ namespace VoiceInput;
 
 sealed partial class Controller : IDisposable
 {
-    enum State { Loading, Idle, Starting, Listening, Finishing, Holding }
+    enum State { Loading, Idle, Starting, Listening, Finishing, Waiting, Holding }
 
     const double IdleMinutes = 10;
-    const double SilenceSeconds = 90;
+    long _lastWords;
+    bool _deferred;
+    nint _front;
+
+    internal static bool TimedOut(long last, long now) => now - last >= 60_000;
+
+    internal static bool HasWords(Update update) =>
+        update.Ready.Any(char.IsLetterOrDigit) || update.Draft.Any(char.IsLetterOrDigit);
+
+    internal static bool HideButton(bool quiet, nint frontMonitor, nint buttonMonitor) =>
+        quiet && frontMonitor != 0 && frontMonitor == buttonMonitor;
+
+    internal static bool WaitForTarget(bool deferred, bool sameWindow, bool blocked) =>
+        !sameWindow && (deferred || blocked);
 
     readonly Settings _settings = Settings.Load();
     readonly Pill _pill = new();
@@ -74,7 +87,12 @@ sealed partial class Controller : IDisposable
         _pill.Frozen += version => _dictation?.Freeze(version);
         _read.Asked += text => Run(() => ReadOfferedAsync(text));
         _read.Stopped += () => _reader.Stop();
-        _look.Tick += (_, _) => Look();
+        _look.Tick += (_, _) =>
+        {
+            if (_front != Native.GetForegroundWindow())
+                Watch();
+            Look();
+        };
         _look.Start();
         _watch.Tick += (_, _) => Watch();
         _meter.Tick += (_, _) => Meter();
@@ -121,7 +139,16 @@ sealed partial class Controller : IDisposable
 
     void Watch()
     {
-        var quiet = _state == State.Idle && Target.FullScreen(Native.GetForegroundWindow());
+        _front = Native.GetForegroundWindow();
+        if (_state == State.Waiting)
+        {
+            _target.Watch();
+            if (!_target.Exists)
+                Hold("Прежнее окно закрыто. Выбери поле и нажми «Вставить»");
+            else if (_front == _target.Window && _target.Calm)
+                Run(ResumeAsync);
+        }
+        var quiet = (_state is State.Idle or State.Waiting) && Target.FullScreen(_front);
         if (!_hotkey.Enable(!quiet) && !_hotkeyTold)
         {
             _hotkeyTold = true;
@@ -136,7 +163,8 @@ sealed partial class Controller : IDisposable
         _fullScreen = quiet;
         if (_mouse is not null)
             _mouse.Paused = quiet;
-        var visible = _settings.ShowButton && !quiet;
+        var visible = _settings.ShowButton && !HideButton(quiet,
+            Native.MonitorFromWindow(_front, 2), _button.MonitorHandle);
         if (visible && !_button.IsVisible)
             _button.Show();
         else if (!visible && _button.IsVisible)
@@ -167,7 +195,12 @@ sealed partial class Controller : IDisposable
         if (_state != State.Listening || _dictation is null)
             return;
         _target.Watch();
-        if (_target.TakeClickElsewhere() is { } click)
+        var front = Native.GetForegroundWindow();
+        if (!_deferred && _obstacle == Obstacle.None && front != _target.Window && !_target.IsShell && !Target.CanLeave(front))
+            _deferred = true;
+        if (_deferred && front == _target.Window && _pill.Text.Length == 0 && _flush.IsCompleted)
+            _deferred = false;
+        if (_target.TakeClickElsewhere() is { } click && !_deferred)
         {
             _click = click;
             if (!_switching)
@@ -188,11 +221,12 @@ sealed partial class Controller : IDisposable
             Run(() => FinishAsync("Распознавание сломалось, подробности в файле errors.log"));
         else if (_dictation.Broken)
             Run(() => FinishAsync("Микрофон отключился"));
-        else if (_dictation.SilentSeconds > SilenceSeconds)
-            Run(() => FinishAsync("Долго было тихо, я выключил микрофон"));
+        else if (TimedOut(_lastWords, Environment.TickCount64))
+            Run(() => FinishAsync(null));
         else if (_atOnce && _flush.IsCompleted && !_pill.IsActive && _pill.HasReady && DateTime.Now >= _nextFlush)
         {
-            var front = Native.GetForegroundWindow();
+            if (_deferred && front != _target.Window)
+                return;
             if (_target.IsShell)
                 _pill.SetMode(PillMode.Listening, "Щёлкни в поле, куда писать");
             else if (front == _target.Window)
@@ -208,7 +242,9 @@ sealed partial class Controller : IDisposable
 
     void Toggle()
     {
-        if (_state is State.Idle or State.Holding)
+        if (_state == State.Waiting)
+            Hold("Остался текст. Выбери поле и нажми «Вставить»");
+        else if (_state is State.Idle or State.Holding)
             Run(StartAsync);
         else if (_state == State.Listening)
             Run(() => FinishAsync(null));
@@ -319,6 +355,7 @@ sealed partial class Controller : IDisposable
         }
         _reader.Stop();
         var keep = _state == State.Holding;
+        _deferred = false;
         _state = State.Starting;
         _notice++;
         if (!keep)
@@ -344,7 +381,11 @@ sealed partial class Controller : IDisposable
             mine = new Dictation(Model, WordFixer.Load(_settings.CleanRepeats), update => _pill.Dispatcher.BeginInvoke(() =>
             {
                 if (ReferenceEquals(_dictation, mine))
+                {
+                    if (HasWords(update))
+                        _lastWords = Environment.TickCount64;
                     _pill.Apply(update);
+                }
             }), _atOnce, true, _settings.Microphone, _settings.AskByVoice);
             _dictation = mine;
         }
@@ -358,6 +399,7 @@ sealed partial class Controller : IDisposable
                 Notice("Микрофон не открылся. Проверь, что он подключён и разрешён в Windows");
             return;
         }
+        _lastWords = Environment.TickCount64;
         _state = State.Listening;
         _pill.SetMode(PillMode.Listening, _obstacle switch
         {
@@ -384,13 +426,14 @@ sealed partial class Controller : IDisposable
             return;
         var report = new InsertReport(InsertResult.Failed, 0);
         var away = Native.GetForegroundWindow() != _target.Window;
+        var deferred = _deferred;
         try
         {
-            report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+            report = await DeliverAsync(full, enter);
             if (report.Result == InsertResult.Emptied)
             {
                 full = await LeadAsync(text);
-                report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+                report = await DeliverAsync(full, enter);
             }
         }
         finally
@@ -399,6 +442,15 @@ sealed partial class Controller : IDisposable
             if (report.Result != InsertResult.Done)
                 _pill.PutBack(full[Math.Min(report.Sent, full.Length)..].Trim());
         }
+        if (deferred && _state == State.Listening && report.Result is InsertResult.ChatChanged or InsertResult.FieldLost or InsertResult.Password)
+        {
+            Run(() => FinishAsync(Explain(report.Result)));
+            return;
+        }
+        if (deferred && report.Result == InsertResult.Done)
+            _deferred = false;
+        if (_deferred && report.Result == InsertResult.WindowChanged)
+            return;
         _nextFlush = DateTime.Now.AddSeconds(away ? 2 : report.Result == InsertResult.Done ? 0 : 1);
         if (_state == State.Listening)
             _pill.SetMode(PillMode.Listening,
@@ -458,7 +510,7 @@ sealed partial class Controller : IDisposable
                 if (await target.CheckAsync() != Obstacle.None || !target.Chosen(click))
                     continue;
                 await _flush;
-                if (_state != State.Listening || _click != click)
+                if (_state != State.Listening || _click != click || _deferred)
                     continue;
                 (_target, _obstacle, _click) = (target, Obstacle.None, null);
                 (_fresh, _torn) = (true, false);
@@ -495,6 +547,21 @@ sealed partial class Controller : IDisposable
         if (dictation.Error is not null)
             reason ??= "Распознавание сломалось, подробности в файле errors.log";
         var text = _pill.Text;
+        if (reason is null && _obstacle == Obstacle.None && !_target.IsShell && _target.Exists)
+        {
+            var front = Native.GetForegroundWindow();
+            if (WaitForTarget(_deferred, front == _target.Window, !Target.CanLeave(front)) &&
+                text.Length > 0)
+            {
+                WaitForReturn();
+                return;
+            }
+        }
+        if (_deferred && reason is null && text.Length > 0 && _obstacle == Obstacle.None && _target.Exists)
+        {
+            await ResumeAsync();
+            return;
+        }
         if (text.All(char.IsPunctuation))
         {
             await RenewAsync();
@@ -526,6 +593,37 @@ sealed partial class Controller : IDisposable
         await InsertAsync(text);
     }
 
+    void WaitForReturn()
+    {
+        _deferred = true;
+        _state = State.Waiting;
+        _pill.Hide();
+    }
+
+    Task<InsertReport> DeliverAsync(string text, bool enter) => _deferred
+        ? _target.InsertAsync(text, enter, true)
+        : _target.ReturnAndInsertAsync(text, enter, _pill.Handle);
+
+    async Task ResumeAsync()
+    {
+        _state = State.Finishing;
+        var text = _pill.Text;
+        if (text.All(char.IsPunctuation))
+        {
+            await RenewAsync();
+            var tail = Transcriber.Ending(text, _said);
+            if (_fresh || tail.Length == 0)
+            {
+                Close();
+                return;
+            }
+            _pill.SetText(tail);
+            await InsertAsync(tail, true);
+            return;
+        }
+        await InsertAsync(text);
+    }
+
     async Task InsertHeldAsync()
     {
         if (_state != State.Holding)
@@ -548,26 +646,27 @@ sealed partial class Controller : IDisposable
             });
             return;
         }
+        _deferred = false;
         _target = target;
         (_fresh, _torn) = (true, false);
         await InsertAsync(_pill.Text);
     }
 
-    async Task InsertAsync(string text)
+    async Task InsertAsync(string text, bool ending = false)
     {
         var enter = false;
         if (_settings.SendCommand)
             (text, enter) = TakeSend(text);
-        var full = await LeadAsync(text);
-        if (full.Length > 0 && !enter)
+        var full = ending ? text : await LeadAsync(text);
+        if (!ending && full.Length > 0 && !enter)
             full += " ";
-        var report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+        var report = await DeliverAsync(full, enter);
         if (report.Result == InsertResult.Emptied)
         {
-            full = await LeadAsync(text);
-            if (full.Length > 0 && !enter)
+            full = ending ? text : await LeadAsync(text);
+            if (!ending && full.Length > 0 && !enter)
                 full += " ";
-            report = await _target.ReturnAndInsertAsync(full, enter, _pill.Handle);
+            report = await DeliverAsync(full, enter);
         }
         Wrote(full, report.Sent, enter);
         if (report.Result == InsertResult.Done)
@@ -578,6 +677,11 @@ sealed partial class Controller : IDisposable
         }
         if (report.Sent > 0)
             _pill.SetText(full[Math.Min(report.Sent, full.Length)..].Trim());
+        if (_deferred && report.Result == InsertResult.WindowChanged && _target.Exists)
+        {
+            WaitForReturn();
+            return;
+        }
         var tail = report.Sent > 0 ? ". Здесь то, что не успело вставиться" : "";
         Hold(report.Result switch
         {

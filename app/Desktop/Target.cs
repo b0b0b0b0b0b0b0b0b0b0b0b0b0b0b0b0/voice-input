@@ -174,7 +174,8 @@ sealed class Target(nint window, params string[] toEnd)
             && !Shell.Contains(Native.ClassName(click.Window)) ? click : null;
 
     public bool Calm => _touches.Calmed && !ModifierHeld();
-    public bool Open => Native.IsWindow(window) && !Native.IsIconic(window);
+    public bool Exists => Native.IsWindow(window);
+    public bool Open => Exists && !Native.IsIconic(window);
 
     public static bool Popup(nint front) => IsOurs(front) || Popups.Contains(Native.ClassName(front));
 
@@ -292,7 +293,7 @@ sealed class Target(nint window, params string[] toEnd)
         return false;
     }
 
-    public async Task<InsertReport> InsertAsync(string text, bool enter)
+    public async Task<InsertReport> InsertAsync(string text, bool enter, bool returning = false)
     {
         if (Native.GetForegroundWindow() != window || IsShell)
             return new(InsertResult.WindowChanged, 0);
@@ -329,6 +330,12 @@ sealed class Target(nint window, params string[] toEnd)
             focus = await FocusAsync();
         if (focus?.Password == true)
             return new(InsertResult.Password, 0);
+        if (returning && Native.GetForegroundWindow() != window)
+            return new(InsertResult.WindowChanged, 0);
+        if (returning && _hadField && focus is not { Field: true })
+            return new(InsertResult.FieldLost, 0);
+        if (returning && _source.Differs(Now(focus), _chat || _web))
+            return new(InsertResult.ChatChanged, 0);
         if (Changed(focus))
             return new(InsertResult.ChatChanged, 0);
         text = text.Replace("\r\n", "\n");

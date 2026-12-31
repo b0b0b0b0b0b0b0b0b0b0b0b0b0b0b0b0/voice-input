@@ -173,6 +173,8 @@ public partial class FloatingButton : Window
         return (left, top, false);
     }
 
+    internal nint MonitorHandle => Native.MonitorFromWindow(_handle, 2);
+
     internal Native.Rect Bounds
     {
         get
